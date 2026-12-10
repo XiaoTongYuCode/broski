@@ -7,6 +7,7 @@ private struct UICommand: Decodable {
     var x, y, duration: Double?
     var seconds, count: Int?
     var theme, style, run, phase, tool, color: String?
+    var thinking: Bool?
     var calls: [String: String]?
     var leftEye, rightEye, smile, glow, glowWidth, shading, perspective, size, minimumStay: Double?
 }
@@ -22,7 +23,7 @@ extension PersonaEngine {
             "asleep": isAsleep, "autoSleepSeconds": autoSleepSeconds, "microphoneActive": listening,
             "attention": attention.rawValue, "activeTools": activeCalls.count, "busyTurns": remoteRuns.count,
             "theme": appearance.isEmpty ? "system" : appearance,
-            "reaction": ContinuousClock.now < reactionUntil ? reactionName ?? "idle" : "idle",
+            "reaction": currentReaction,
             "leftEye": tuning.lEyeBlink, "rightEye": tuning.rEyeBlink, "smile": tuning.smileEyes,
             "glow": tuning.glow, "glowWidth": tuning.glowWidth, "shading": tuning.shading,
             "perspective": tuning.perspective, "size": tuning.headSize, "minimumStay": tuning.minimumToolStay,
@@ -66,7 +67,11 @@ extension PersonaEngine {
         case "run":
             guard let key = c.run else { throw DisplayError("Missing run ID") }
             if c.phase == "end" { finishRemoteRun(key); return }
-            if c.phase == "start" { noteInput() }
+            if c.phase == "start" { interact() }
+            if let thinking = c.thinking ?? (c.phase == "start" ? true : nil) {
+                if thinking { thinkingRuns.insert(key) } else { thinkingRuns.remove(key) }
+            }
+            if c.phase == "toolError" { toolFailed() }
             remoteRuns[key] = .now.advanced(by: .seconds(45))
             let calls = c.calls ?? [:]
             var icons = remoteIcons[key] ?? [:]
@@ -97,6 +102,7 @@ extension PersonaEngine {
     }
 
     func finishRemoteRun(_ key: String) {
+        thinkingRuns.remove(key)
         if let icons = remoteIcons.removeValue(forKey: key) {
             for id in icons.values { endTool(id) }
         }

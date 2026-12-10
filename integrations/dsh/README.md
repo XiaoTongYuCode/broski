@@ -2,7 +2,7 @@
 
 ## 当前接入状态
 
-2026-12-10 在 macOS 26、DeepSeek Harness CLI `0.2.2-rc.5` 上验证。Broski 是 DSH 的人物和展示界面。**现在从加载了插件的 DSH Web 或 SDK 客户端发出指令**。DSH 负责理解、选择工具、执行和审批。Broski 负责本机转写、动画、展示及状态反馈。
+2026-12-10 在 macOS 26、DeepSeek Harness CLI `0.2.2-rc.5` 上验证。Broski 是 DSH 的人物和展示界面。可从 Mac 直接发送转写文字，也可在加载插件的 DSH Web 或 SDK 客户端输入指令。DSH 负责理解、选择工具、执行和审批。Broski 负责本机转写、动画、展示及状态反馈。
 
 | 入口或功能 | 当前范围 |
 | --- | --- |
@@ -10,14 +10,14 @@
 | DSH SDK | 已用真实模型验证读取界面状态、连续动作、工具图标、原位更新、定时关闭和宽屏预览 |
 | 已打开的 DSH Desktop | 继续使用原来的运行时。当前插件按启动进程加载，尚未接管已有桌面会话 |
 | Headless | 启动器可传入该 profile。凭据随运行环境而异，本次未验证完整模型回合 |
-| Broski 耳朵按钮 | Apple SpeechTranscriber 在本机转写普通话，用户校对后手动复制到 DSH。尚未自动提交，也未接入语音合成 |
+| Broski 耳朵按钮 | Apple SpeechTranscriber 在本机转写普通话，可手动发送或开启连续对话。回复以字幕显示，无语音合成 |
 | iPhone / iPad | 保留原生界面和支持设备上的转写。本次通过 iOS 模拟器编译，DSH 控制通道目前仅在 Mac 上提供 |
 
 ## 从零启动
 
 1. 安装 Xcode 26、XcodeGen、Bun 和 DeepSeek Harness。先在准备使用的 DSH profile 中配置可用模型。默认 CLI 在 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh`。其他安装位置可以通过环境变量 `DSH_BIN` 指向兼容的 CLI 可执行文件。
 2. 在仓库根目录运行 `bun broski:mac`。已有匹配版本的应用可直接打开。开发脚本会重新构建并重启 Broski，先复制需要保留的语音草稿。
-3. 展开右侧调节面板，在「DSH 人物与窗口」中打开「本次允许本机控制人物和窗口」。看到「已就绪 · 仅本机」表示 Broski 正在等待连接。开关每次启动默认关闭。开发时也可传入启动参数 `-BroskiDSH`。
+3. 展开右侧调节面板，在「DSH 人物与窗口」中查看「允许本机 Agent 控制人物和窗口」。看到「已就绪 · 仅本机」表示 Broski 正在等待连接。默认开启，手动关闭后下次启动仍保持关闭。开发时可临时强制开启，传入启动参数 `-BroskiDSH`。
 4. 从希望 DSH 操作的工作目录启动。下面的第一行在 Broski 仓库根目录执行，第二行可以换到自己的工作目录。
 
 ```sh
@@ -29,6 +29,14 @@ cd /path/to/your/workspace
 在新打开的 DSH Web 页面里输入「请用 Broski 展示一张标题为测试的 Markdown 卡片，保留 10 秒，再眨左眼」。卡片出现后用鼠标切换焦点，询问「现在选中了哪个窗口」。卡片到期后再问一次，可以检查模型是否获得最新状态。
 
 自建客户端可将 `"$BROSKI_RUN" sdk` 配置为子进程，通过 DSH 自带的标准输入输出 JSON-RPC 发送 `initialize` 和 `session/prompt`。客户端按 `sessionId` 处理事件，检查 `turn/end` 的完成原因。需要审批或追问时，由客户端按 DSH 协议呈现并回传选择。单次任务也可尝试 `"$BROSKI_RUN" headless "在 Broski 展示上海天气，保留 30 秒"`。
+
+## 从 Mac 发起对话
+
+更新插件后重启 DSH Web。点击耳朵开始转写。识别到文字后，底部显示声波图标和本轮文字，再点耳朵停止。右键耳朵可打开草稿、发送或开启连续对话。「发送到 DSH」在录音中发送本次内容，停止后发送编辑框中的草稿。开启「连续对话」后，停顿约 1.5 秒自动发送，收到确认后继续听。也可从「转写草稿」直接输入文字。
+
+每个 Web 进程为 Broski 新建一个专用会话，后续追问沿用该会话。审批和完整记录在 Web 查看。音频在本机处理，提交的文字会交给 DSH 和所配置的模型，可能保存到会话历史。只在信任本机同一账户下的进程时开启控制。
+
+插件也会显示从 Web 发起的回复。在右侧「回复字幕」中选择位置。默认在右侧，左右各可显示最近三行，下方居中显示两行。位置自动保存，展示窗口可以遮挡字幕。正文逐行上浮，每行最多停留 60 秒。请留意共享屏幕时其他会话的内容。
 
 ## 接入原理
 
@@ -79,6 +87,10 @@ Broski Mac ── PersonaEngine / ToolWindows / ToolPreviews
 | broski_close | 关闭指定 ID，已失效的 ID 返回错误和最新状态 |
 
 ## 人物与睡眠
+
+Broski 会在模型等待和推理时思考，开始输出正文或调用工具时收起。检测到说话时优先倾听，工具返回错误时短暂惊讶。插件只传递思考状态，不传推理文字。
+
+清醒时每隔 1–5 分钟随机歪头或环顾一次。忙碌时推迟，睡醒后重新计时。随机动作不会延迟自动睡眠，开启减弱动态效果时跳过。仍可主动调用以下动作。
 
 原有动作包括 blink、doubleBlink、winkLeft、winkRight、smile、tilt、nod、shake、lookAround、surprised、squint、think、listen、sleep。wake 单独唤醒。sleep 重复调用保持睡眠。listen 只播放倾听动作。麦克风、摄像头、文件选择和自定义 SVG 导入由用户在本机操作。
 

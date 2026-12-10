@@ -66,13 +66,13 @@ struct ToolDemoButtons: View {
 
     var body: some View {
         Button { ToolDemo.single.run(on: engine) } label: {
-            Label("Single tool", systemImage: "magnifyingglass")
+            Label("单个工具", systemImage: "magnifyingglass")
         }
         Button { ToolDemo.parallel.run(on: engine) } label: {
-            Label("Parallel tools", systemImage: "square.stack.3d.up")
+            Label("并行工具", systemImage: "square.stack.3d.up")
         }
         Button { ToolDemo.stacked.run(on: engine) } label: {
-            Label("Nine tools", systemImage: "square.grid.3x3")
+            Label("九个工具", systemImage: "square.grid.3x3")
         }
     }
 }

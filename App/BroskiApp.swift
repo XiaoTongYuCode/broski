@@ -49,20 +49,20 @@ struct GestureCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
-            Button("Open files…") { windows?.files() }.keyboardShortcut("o")
-            Button("Open website…") { windows?.website() }.keyboardShortcut("l")
-            Button("Mercy references") { windows?.references() }.keyboardShortcut("4", modifiers: [.command, .option])
+            Button("打开文件…") { windows?.files() }.keyboardShortcut("o")
+            Button("打开网页…") { windows?.website() }.keyboardShortcut("l")
+            Button("参考窗口") { windows?.references() }.keyboardShortcut("4", modifiers: [.command, .option])
             Divider()
-            Button("Previous content window") { engine.windows.move(by: -1) }.keyboardShortcut("[")
-            Button("Next content window") { engine.windows.move(by: 1) }.keyboardShortcut("]")
-            Button("Restore window size") { engine.windows.setZoom(1) }.keyboardShortcut("0")
+            Button("上一个展示窗口") { engine.windows.move(by: -1) }.keyboardShortcut("[")
+            Button("下一个展示窗口") { engine.windows.move(by: 1) }.keyboardShortcut("]")
+            Button("恢复窗口大小") { engine.windows.setZoom(1) }.keyboardShortcut("0")
         }
         CommandMenu("Broski") {
-            Button("Single tool") { ToolDemo.single.run(on: engine) }
+            Button("单个工具") { ToolDemo.single.run(on: engine) }
                 .keyboardShortcut("1", modifiers: [])
-            Button("Parallel tools") { ToolDemo.parallel.run(on: engine) }
+            Button("并行工具") { ToolDemo.parallel.run(on: engine) }
                 .keyboardShortcut("3", modifiers: [])
-            Button("Nine tools") { ToolDemo.stacked.run(on: engine) }
+            Button("九个工具") { ToolDemo.stacked.run(on: engine) }
                 .keyboardShortcut("9", modifiers: [])
             Divider()
             ForEach(PersonaGesture.allCases) { gesture in

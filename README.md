@@ -1,5 +1,7 @@
 # Broski
 
+[Codex 操作预览插件（macOS 原型）](integrations/codex/README.md)
+
 A universal (iPhone · iPad · Mac) persona: a **3D head** (`Head.usdz`, rendered in Metal) on a
 **2D body** (an SDF silhouette drawn in the same pass), with the gradient look in light mode and
 the blue glow in dark mode.
@@ -10,12 +12,13 @@ the blue glow in dark mode.
 Broski can act as the visual interface for a DSH session. Enter a request in
 DSH Web or an SDK client. DSH can see the current stage, play expressions
 and manage live displays. The ear button creates an editable local transcript.
-Copy the draft into DSH when you want to submit it.
+On Mac, send it to DSH Web directly or enable continuous conversation.
 
 ```sh
 bun broski:ios     # newest iPhone Pro simulator   (SIM="iPhone 17" bun broski:ios)
 bun broski:ipad    # iPad Pro 13-inch simulator
 bun broski:mac     # native Mac app
+./scripts/test.sh  # run the BroskiPersona Swift Testing suite
 bun head           # re-sculpt Head.usdz (scripts/make-head.swift → usdzip)
 bun asc:create     # register com.joeblau.broski + App Store Connect record (joeblaudev, team K78G42H4U2)
 ```
@@ -42,15 +45,22 @@ bun asc:create     # register com.joeblau.broski + App Store Connect record (joe
 ## Mandarin dictation
 
 Tap the ear (Mac: **⇧⌘M**) to start live Mandarin transcription. Tap again
-to finish, edit the draft, or choose **展示** to open it as a plain-text window.
+to finish. A waveform and the latest words appear only once speech is recognized.
 Each recording appends to the in-memory draft. Reopen it from the content menu
 under **转写草稿**. Copy any text you want to keep before quitting.
 
 Right-click or long-press the ear and choose **仅响应音量** for volume-only reactions.
-During dictation, Broski uses the same audio tap for
+During dictation, Broski shares one microphone stream between
 reactions and Apple's on-device SpeechTranscriber (zh_CN). The first use may
-download a language asset on supported devices. Audio and draft text stay local.
-The draft is ready for manual use. There is currently no automatic Harness submission.
+download a language asset on supported devices. Audio stays on device.
+
+On Mac, enable local DSH control and start Web with the [plugin](integrations/dsh/README.md).
+Right-click the ear and choose **发送到 DSH** to send the current recording or an edited draft.
+For hands-free follow-ups, enable **连续对话**. A pause of about 1.5 seconds
+submits the current utterance. Submitted text goes to DSH and its configured
+model and may appear in session history. Tap the ear again to stop listening.
+Replies appear behind display windows. Choose three rolling lines on the right (default) or left, or two below the character. Each line lasts up to
+60 seconds. Use DSH Web for full replies and approval requests.
 
 ## Camera hand gestures
 
@@ -83,7 +93,7 @@ Tested with DeepSeek Harness CLI **0.2.2-rc.5** on macOS. Use a DSH
 profile with a working model. From the repository root:
 
 1. Build and launch Broski with `bun broski:mac` (Xcode 26 and XcodeGen).
-2. In the inspector, enable **本次允许本机控制人物和窗口** and wait for **已就绪**.
+2. Local agent control starts enabled. Check for **已就绪** in the inspector. Turning control off persists across launches.
 3. Run `./integrations/dsh/run web` and use the newly opened DSH Web page.
 4. Ask “Show a Markdown window called Notes for 10 seconds, then wink.”
    Ask which windows are open to check state reporting.
@@ -198,6 +208,9 @@ windows.close(notes)
 ```
 
 Images use a bounded preview. Audio and video pause when another window takes focus. PDF, Word and other supported files
-use system Quick Look. At most four neighbouring previews remain mounted. Returning to a
-distant web window reloads its last URL, so page history and unsubmitted form edits can be lost.
+use system Quick Look. Only the front pair stays live. Up to ten more pairs recede on either side
+as static thumbnails or title cards. Select a card, use the window menu or ask the agent
+to bring any window forward. Filling the stage keeps only the selected window live.
+Returning to a background web window reloads its last URL, so page history, scroll
+position and unsubmitted form edits can be lost.
 An external gesture recognizer can call the same selection and zoom methods.

@@ -74,3 +74,72 @@ import Testing
         #expect(e.tuning == PersonaTuning() && e.directedLook == nil)
     }
 }
+
+extension PersonaToolTests {
+    @Test func automaticExpressionsFollowActivityAndRecover() throws {
+        let e = PersonaEngine()
+        e.listening = true
+        #expect(e.currentReaction == "listen")
+        for _ in 0..<45 { e.step(0.04) }
+        try send(e, ["action":"run","run":"a","phase":"start","thinking":true])
+        #expect(e.currentReaction == "think")
+        for _ in 0..<100 { e.step(0.04) }
+        #expect(e.pose.squint > 0.2)
+        e.heardSpeech()
+        #expect(e.currentReaction == "listen")
+        e.listening = false
+        try send(e, ["action":"run","run":"a","phase":"toolError","thinking":true])
+        #expect(e.currentReaction == "surprised")
+        for _ in 0..<10 { e.step(0.04) }
+        #expect(e.pose.eyeScale > 1.1)
+        for _ in 0..<80 { e.step(0.04) }
+        #expect(e.currentReaction == "think")
+        try send(e, ["action":"run","run":"a","phase":"model","thinking":false])
+        #expect(e.currentReaction == "idle")
+        try send(e, ["action":"run","run":"a","phase":"model","thinking":true])
+        e.checkIdle(at: .now.advanced(by: .seconds(46)))
+        #expect(e.thinkingRuns.isEmpty)
+    }
+
+    @Test func spontaneousMovementRespectsSleepAndExplicitCommands() throws {
+        let e = PersonaEngine()
+        e.autoSleepSeconds = 0
+        let last = e.lastInteraction
+        let due = e.nextIdleGesture
+        e.checkIdle(at: due - .seconds(1))
+        #expect(e.automaticGesture == nil)
+        e.checkIdle(at: due)
+        #expect(e.automaticGesture == .tilt || e.automaticGesture == .lookAround)
+        #expect((Duration.seconds(60)...Duration.seconds(300)).contains(e.nextIdleGesture - due))
+        #expect(e.lastInteraction == last)
+        try send(e, ["action":"reaction","gesture":"lookAround"])
+        #expect(e.currentReaction == "lookAround")
+        #expect(e.automaticGesture == nil)
+        e.setSleeping(true)
+        e.checkIdle(at: due + .seconds(600))
+        #expect(e.isAsleep && e.automaticGesture == nil)
+        e.setSleeping(false)
+        #expect(e.nextIdleGesture > .now)
+        e.calm = true
+        e.checkIdle(at: e.nextIdleGesture)
+        #expect(e.automaticGesture == nil)
+    }
+}
+
+#if os(macOS)
+extension PersonaToolTests {
+    @Test func localControlDefaultsOnAndRemembersOptOut() throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = DisplaySocket(defaults: defaults)
+        #expect(first.enabled)
+        first.enabled = false
+        #expect(!DisplaySocket(defaults: defaults).enabled)
+        #expect(DisplaySocket(defaults: defaults, forceEnabled: true).enabled)
+        #expect(!DisplaySocket(defaults: defaults).enabled)
+        first.enabled = true
+        #expect(DisplaySocket(defaults: defaults).enabled)
+    }
+}
+#endif

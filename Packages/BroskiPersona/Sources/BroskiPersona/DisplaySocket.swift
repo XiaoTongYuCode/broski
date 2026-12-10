@@ -6,7 +6,11 @@ import Observation
 /// One newline-delimited request per local connection. The containing directory is owner-only.
 @MainActor @Observable
 public final class DisplaySocket {
-    public var enabled = ProcessInfo.processInfo.arguments.contains("-BroskiDSH")
+    private static let controlKey = "localAgentControlEnabled"
+    private let defaults: UserDefaults
+    public var enabled: Bool {
+        didSet { defaults.set(enabled, forKey: Self.controlKey) }
+    }
     public private(set) var status = ""
     private var listener: NWListener?
     private var path = ""
@@ -14,7 +18,14 @@ public final class DisplaySocket {
     private var clients: [UUID: NWConnection] = [:]
     private var timeouts: [UUID: Task<Void, Never>] = [:]
 
-    public init() {}
+    public convenience init() {
+        self.init(defaults: .standard, forceEnabled: ProcessInfo.processInfo.arguments.contains("-BroskiDSH"))
+    }
+
+    init(defaults: UserDefaults, forceEnabled: Bool = false) {
+        self.defaults = defaults
+        self.enabled = forceEnabled || (defaults.object(forKey: Self.controlKey) as? Bool ?? true)
+    }
 
     public func start(_ engine: PersonaEngine) {
         guard listener == nil else { return }
@@ -75,8 +86,15 @@ public final class DisplaySocket {
                 }
                 let result: [String: Any]
                 do {
-                    try engine.handleUI(Data(data[..<newline]))
-                    result = ["state": engine.uiState()]
+                    let packet = Data(data[..<newline])
+                    struct Envelope: Decodable { let action: String }
+                    if try JSONDecoder().decode(Envelope.self, from: packet).action == "codexPreview" {
+                        result = try engine.windows.codex.exchange(packet)
+                    } else if let reply = try engine.conversation.exchange(packet) { result = reply }
+                    else {
+                        try engine.handleUI(packet)
+                        result = ["state": engine.uiState()]
+                    }
                 } catch { result = ["error": error.localizedDescription, "state": engine.uiState()] }
                 guard var response = try? JSONSerialization.data(withJSONObject: result) else { self.finish(id); return }
                 response.append(10)

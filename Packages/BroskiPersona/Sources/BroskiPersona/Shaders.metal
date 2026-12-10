@@ -140,9 +140,9 @@ fragment float4 bodyFragment(BodyOut in [[stage_in]], constant PersonaUniforms &
 
     p.y -= breath * 0.004 * smoothstep(headY, 0.15, p.y);
 
-    float2 collar = float2(0.070, 0.090);
-    float2 shoulder = float2(0.193, 0.282);
-    float2 outerEdge = float2(0.310, 0.382);
+    float2 collar = float2(0.046, 0.090);
+    float2 shoulder = float2(0.169, 0.282);
+    float2 outerEdge = float2(0.286, 0.382);
     float width;
     if (p.y < collar.x) {
         width = profileWidth(p.y, float2(min(headY, collar.x - 0.01), 0.081), collar, 0.0, 0.20);

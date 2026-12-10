@@ -2,7 +2,11 @@ import SwiftUI
 import WebKit
 
 enum PaneChrome {
+    #if os(macOS)
+    static let height: CGFloat = 34
+    #else
     static let height: CGFloat = 52
+    #endif
 
     // Style the actual WebKit scrollers, including nested tables and sandboxed HTML.
     // No wheel interception, polling, or communication between windows.
@@ -71,7 +75,7 @@ private struct Frost: View {
                         .init(color: .clear, location: 1),
                     ], startPoint: .top, endPoint: .bottom)
             )
-            .frame(height: PaneChrome.height + 20)
+            .frame(height: PaneChrome.height + 10)
             .allowsHitTesting(false)
     }
 }
@@ -79,11 +83,11 @@ private struct Frost: View {
 struct PaneBar<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
-        HStack(spacing: 8, content: content)
-            .font(.system(size: 13, weight: .medium))
+        HStack(spacing: 5, content: content)
+            .font(.system(size: 12, weight: .medium))
             .lineLimit(1)
             .buttonStyle(.plain)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 9)
             .frame(maxWidth: .infinity)
             .frame(height: PaneChrome.height)
             .background(alignment: .top) { Frost() }
@@ -94,16 +98,16 @@ struct PaneTitle: View {
     let title: String
     let icon: String
     var body: some View {
-        Image(systemName: icon).font(.system(size: 14, weight: .medium))
-            .frame(width: 28, height: 28).background(.thinMaterial, in: Circle())
-        Text(title).font(.system(size: 14, weight: .semibold)).truncationMode(.middle)
+        Image(systemName: icon).font(.system(size: 12, weight: .medium))
+            .frame(width: 18)
+        Text(title).font(.system(size: 12, weight: .semibold)).truncationMode(.middle)
         Spacer(minLength: 2)
     }
 }
 
 extension View {
     func panePill() -> some View {
-        self.padding(.horizontal, 9).frame(minWidth: 30, minHeight: 30)
+        self.padding(.horizontal, 6).frame(minWidth: 24, minHeight: PaneChrome.height - 10)
             .background(.thinMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(.primary.opacity(0.09), lineWidth: 0.7).allowsHitTesting(false))
             .contentShape(Capsule())

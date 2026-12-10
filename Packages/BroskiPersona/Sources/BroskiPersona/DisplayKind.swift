@@ -92,7 +92,7 @@ struct TypedPane: View {
         switch kind {
         case .map, .weather, .geo: PlacePane(item: item, kind: kind, query: value)
         case .clock, .timer, .qr, .color, .calendar: UtilityPane(item: item, kind: kind, value: value)
-        default: RichPreview(kind: kind, text: value, language: language, title: item.title)
+        default: RichPreview(item: item, kind: kind, text: value, language: language, title: item.title)
         }
     }
 }

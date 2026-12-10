@@ -1,0 +1,6 @@
+{
+  "name": "broski-preview",
+  "version": "0.1.0",
+  "description": "Show selected computer and browser windows in Broski during Codex tool calls.",
+  "hooks": "./hooks/hooks.json"
+}

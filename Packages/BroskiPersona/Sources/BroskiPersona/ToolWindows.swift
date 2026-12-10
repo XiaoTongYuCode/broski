@@ -42,6 +42,7 @@ final class ToolWindow: Identifiable {
             return ["md", "markdown", "txt"].contains(file.url.pathExtension.lowercased()) ? 245 : 0
         }
     }
+    let thumbnail = WindowThumbnail()
     var lastURL: URL?
     @ObservationIgnored weak var browser: WebPage?
     var expiresAt: Date?
@@ -81,6 +82,7 @@ final class ToolWindow: Identifiable {
 @MainActor @Observable
 public final class ToolWindows {
     #if os(macOS)
+    public let codex = CodexPreview()
     public let previews = ToolPreviews()
     public let displaySocket = DisplaySocket()
     #endif
@@ -223,16 +225,33 @@ struct WindowOrbit {
     let placement: WindowPlacement
     let zoom: Double
 
+    // One live pair and a bounded stack on either side. Even huge sessions
+    // keep a small view tree. Selecting any ID recentres the stack around it.
+    static let maxDepth = 10
+
     var visible: [Int] {
         guard count > 0 else { return [] }
-        let offsets = count < 3 ? Array(0..<count) : count == 3 ? [-1, 0, 1] : [-1, 0, 1, 2]
-        return offsets.map { (index + count + $0) % count }
+        if expanded { return [index] }
+        if count <= 2 { return Array(0..<count) }
+        let n = min(count, 2 + 2 * Self.maxDepth)
+        let left = (n - 1) / 2
+        return (0..<n).map { (index + count + $0 - left) % count }
+    }
+
+    // Signed ring distance. The opposite item of an even ring goes right.
+    private func offset(_ i: Int) -> Int {
+        let forward = (i - index + count) % count
+        return forward > count / 2 ? forward - count : forward
+    }
+
+    func depth(_ i: Int) -> Int {
+        guard count >= 3 else { return 0 }
+        let d = offset(i)
+        return d < 0 || count == 3 ? abs(d) : max(0, d - 1)
     }
 
     func wing(_ i: Int) -> Double {
-        guard count >= 3, i != index else { return 0 }
-        if i == (index + count - 1) % count { return -1 }
-        return count == 3 || i == (index + 2) % count ? 1 : 0
+        depth(i) == 0 ? 0 : (offset(i) < 0 ? -1 : 1)
     }
 
     static let fillZoom = 2.5
@@ -242,6 +261,21 @@ struct WindowOrbit {
     func frame(_ i: Int, aspect: (Int) -> Double) -> CGRect {
         let side = wing(i)
         let rect = baseFrame(i, aspect: aspect(i))
+        if side != 0, count > 4 {
+            // Expose the top edge of every successive pair and leave a clear
+            // central corridor for the face, even for mixed portrait/landscape.
+            let level = depth(i)
+            let last = min(Self.maxDepth, (count - 1) / 2)
+            let h = max(1, size.height - 62)
+            let span = min(max(1, size.width - 24), h * 1.95)
+            let t = Double(level - 1) / Double(max(1, last - 1))
+            let scale = pow(0.79, Double(level - 1))
+            let width = rect.width * scale, height = rect.height * scale
+            let distance = span * (0.35 - 0.17 * t)
+            let y = 8 + h * 0.34 * (1 - t)
+            return CGRect(x: size.width / 2 + side * distance - width / 2,
+                          y: y, width: width, height: height)
+        }
         if side != 0 {
             // Anchor the wing to the actual neighbouring edge. Portrait files
             // leave much more space than landscape files in the same slot.

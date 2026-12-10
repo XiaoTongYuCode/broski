@@ -13,6 +13,10 @@ struct DictationInput: Sendable {
     func append(_ buffer: AVAudioPCMBuffer) {
         guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return }
         let mono = (0..<Int(buffer.frameLength)).map { data[0][$0 * buffer.stride] }
+        append(mono)
+    }
+
+    func append(_ mono: [Float]) {
         if case .dropped = continuation.yield(mono) {
             continuation.finish(throwing: DictationFailure("识别跟不上录音，已暂停。请检查末尾文字后继续。"))
         }

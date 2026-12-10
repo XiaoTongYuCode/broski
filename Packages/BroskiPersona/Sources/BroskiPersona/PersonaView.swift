@@ -57,9 +57,13 @@ public struct PersonaView: View {
                 Button(g.title) { engine.perform(g) }
             }
         }
+        #if os(macOS)
+        .overlay { ReplyCaptions(engine: engine, bias: verticalBias) }
+        #endif
         .overlay { ToolWindowStage(windows: engine.windows, verticalBias: verticalBias) }
         #if os(macOS)
         .overlay { ToolPreviewStage(previews: engine.windows.previews) }
+        .overlay { CodexPreviewStage(preview: engine.windows.codex) }
         #endif
     }
 }
@@ -166,3 +170,77 @@ private struct MetalPersona: Representable {
     func updateUIView(_ view: MTKView, context: Context) { update(context) }
     #endif
 }
+
+#if os(macOS)
+struct CaptionLayout {
+    let width, x, y, fontSize: CGFloat
+    var columns: Int { max(8, min(72, Int(width / fontSize * 1.85))) }
+
+    init(size: CGSize, bias: Double, position: CaptionPosition) {
+        let body = PersonaLayout(size: size, verticalBias: bias)
+        let half = size.width / 2
+        let margin = min(32, size.width * 0.035)
+        if position == .bottom {
+            width = max(1, min(size.width - margin * 2, body.unit * 0.9))
+            x = half
+            y = min(size.height - 40, body.center.y + body.unit * 0.36)
+        } else {
+            // Bring the column closer on narrow stages, keeping clear of the face.
+            let inset = max(body.unit * 0.18, min(body.unit * 0.44, half * 0.42))
+            width = max(1, min(body.unit * 0.62, half - inset - margin))
+            x = half + (position == .left ? -1 : 1) * (inset + width / 2)
+            y = body.headCenter.y + body.unit * 0.075
+        }
+        fontSize = min(26, max(15, min(body.unit * 0.035, width / 10)))
+    }
+}
+
+private struct ReplyCaptions: View {
+    let engine: PersonaEngine
+    let bias: Double
+    @AppStorage(CaptionPosition.preferenceKey) private var position: CaptionPosition = .right
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var alignment: Alignment {
+        switch position {
+        case .left: .trailing
+        case .bottom: .center
+        case .right: .leading
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let layout = CaptionLayout(size: geo.size, bias: bias, position: position)
+            let lines = engine.conversation.lines.suffix(position.lineCount)
+            let size = layout.fontSize
+            ZStack {
+                ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+                    let age = lines.count - index - 1
+                    Text(verbatim: plain(line.text))
+                        .font(.system(size: size * (age == 0 ? 1 : 0.88), weight: age == 0 ? .medium : .regular))
+                        .lineLimit(1).minimumScaleFactor(0.55)
+                        .foregroundStyle(.primary)
+                        .opacity([1.0, 0.68, 0.45][age])
+                        .frame(width: layout.width, alignment: alignment)
+                        .offset(y: -CGFloat(age) * size * 1.85)
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .opacity.combined(with: .offset(y: 12)),
+                            removal: .opacity.combined(with: .offset(y: -12))))
+                }
+            }
+            .position(x: layout.x, y: layout.y)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.27), value: lines.map(\.id))
+            .onChange(of: layout.columns, initial: true) { _, columns in
+                engine.conversation.columnLimit = columns
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func plain(_ text: String) -> String {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            .map { String($0.characters) } ?? text
+    }
+}
+#endif

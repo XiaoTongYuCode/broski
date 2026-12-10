@@ -17,7 +17,7 @@ struct WindowContent: View {
         case .web(let url):
             BrowserPane(item: item, initial: url)
         case .markdown(let text):
-            RichPreview(kind: .markdown, text: text, language: "", title: item.title)
+            RichPreview(item: item, kind: .markdown, text: text, language: "", title: item.title)
         case .content(let kind, let value, let language):
             TypedPane(item: item, kind: kind, value: value, language: language)
         case .file(let file):
@@ -132,6 +132,7 @@ private struct BrowserPane: View {
 
     var body: some View {
         WebView(page)
+            .previewThumbnail(item, page: page)
             .backgroundExtensionEffect()
             .safeAreaInset(edge: .top, spacing: 0) {
                 PaneBar {

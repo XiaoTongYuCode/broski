@@ -159,6 +159,7 @@ struct PlacePane: View {
                     WeatherPane(item: item, point: p, retry: retry).id(p)
                 } else {
                     MapCanvas(geo: Geography(pins: [p])).id(p).id(retry)
+                        .task(id: p) { await item.thumbnail.captureMap(p) }
                         .overlay(alignment: .bottom) {
                             Text([p.name, p.label].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(.caption.monospacedDigit()).lineLimit(1).textSelection(.enabled)

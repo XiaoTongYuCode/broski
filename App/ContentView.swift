@@ -54,11 +54,11 @@ struct ContentView: View {
                         .overlay(alignment: .leading) { Divider() }
                         .ignoresSafeArea(.container, edges: .top)
                 }
-                .inspectorColumnWidth(min: 260, ideal: 300, max: 360)
+                .inspectorColumnWidth(min: 288, ideal: 324, max: 400)
         }
         .onChange(of: engine.windows.displaySocket.enabled, initial: true) { _, enabled in
             if enabled { engine.windows.displaySocket.start(engine) }
-            else { engine.windows.displaySocket.stop(); engine.windows.previews.clear() }
+            else { engine.windows.displaySocket.stop(); engine.windows.codex.disconnect(); engine.windows.previews.clear(); engine.conversation.disconnect() }
         }
         .onChange(of: wideToolPreviews, initial: true) { _, enabled in
             engine.windows.previews.enabled = enabled
@@ -99,7 +99,7 @@ struct ContentView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .inspector(isPresented: $showTuning) {
                     TuningPanel(engine: engine)
-                        .inspectorColumnWidth(min: 260, ideal: 300, max: 360)
+                        .inspectorColumnWidth(min: 288, ideal: 324, max: 400)
                         .presentationDetents([.medium, .large])
                         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                 }
@@ -121,17 +121,18 @@ struct ContentView: View {
             .task {
                 while !Task.isCancelled {
                     engine.checkIdle()
+                    voice.checkConversation()
                     do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                 }
             }
             .onAppear { face.setActive(scenePhase == .active) }
-            .safeAreaInset(edge: .bottom) {
-                if showingTranscript || voice.dictating {
-                    transcriptPanel
-                        .frame(maxWidth: 540)
-                        .padding(12)
-                }
+            .overlay(alignment: .bottom) {
+                LiveSpeechLine(voice: voice)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, engine.windows.count > 0 ? 48 : 26)
+                    .allowsHitTesting(false)
             }
+            .sheet(isPresented: $showingTranscript) { transcriptPanel }
             .sheet(item: $composing) { DisplayComposer(windows: engine.windows, initial: $0) }
             .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
                 do {
@@ -276,18 +277,31 @@ struct ContentView: View {
             } else if voice.isOn {
                 voice.stop()
             } else {
-                showingTranscript = true
                 voice.startDictation()
             }
         } label: {
             Label(listeningLabel, systemImage: "ear")
                 .foregroundStyle(voice.isOn ? Color.accentColor : Color.primary)
         }
-        .disabled(voice.finishing)
+        .disabled(voice.finishing || engine.conversation.sending)
         .accessibilityValue(voice.dictating ? transcriptStatus : (voice.isOn ? "仅响应音量" : "已关闭"))
-        .help(voice.isOn ? listeningLabel : "聆听并在本机转写普通话。再次点击结束，继续录音会追加到草稿。")
+        .help(voice.isOn ? listeningLabel : "本机转写普通话。可手动发送，或右键开启 DSH 连续对话。")
         .keyboardShortcut("m", modifiers: [.command, .shift])
         .contextMenu {
+            #if os(macOS)
+            Button("连续对话 · 停顿后自动发送到 DSH", systemImage: "waveform.and.mic") {
+                voice.startDictation()
+                voice.setContinuous(true)
+            }.disabled(voice.isOn || voice.finishing || !engine.conversation.online || engine.conversation.sending)
+            #endif
+            Button("转写草稿") { showingTranscript = true }
+            #if os(macOS)
+            Button("发送到 DSH") { voice.sendDraft() }
+                .disabled(!engine.conversation.online || engine.conversation.sending || voice.finishing || voice.transcript.isEmpty)
+            if engine.conversation.busy {
+                Button("中断回复") { engine.conversation.interrupt() }
+            }
+            #endif
             Button("仅响应音量", systemImage: "waveform") { voice.toggle() }
                 .disabled(voice.isOn || voice.finishing)
         }
@@ -300,34 +314,38 @@ struct ContentView: View {
     }
 
     private var transcriptPanel: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label(transcriptStatus, systemImage: voice.dictating ? "waveform" : "text.alignleft")
-                    .font(.caption.weight(.medium))
+                Text("转写草稿").font(.headline)
                 Spacer()
-                if voice.dictating {
-                    Button(voice.status == .starting ? "取消" : "完成") { voice.finishDictation() }
-                        .disabled(voice.finishing)
-                } else {
-                    Button("清空") { voice.transcript = "" }.disabled(voice.transcript.isEmpty)
-                    Button("展示") { engine.windows.openContent(.text, value: voice.transcript, title: "语音转写") }
-                        .disabled(voice.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button { showingTranscript = false } label: { Label("收起草稿", systemImage: "xmark") }
-                        .labelStyle(.iconOnly)
-                }
+                Button("关闭") { showingTranscript = false }.keyboardShortcut(.cancelAction)
             }
-            if let error = voice.dictationError { Text(error).font(.caption).foregroundStyle(.secondary) }
             if voice.dictating {
-                Text(voice.transcript.isEmpty ? "…" : String(voice.transcript.suffix(140)))
-                    .lineLimit(4).truncationMode(.head)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(voice.transcript).lineLimit(6).textSelection(.enabled)
             } else {
                 TextField("可编辑或复制转写文字", text: Bindable(voice).transcript, axis: .vertical)
-                    .lineLimit(1...5).textFieldStyle(.plain)
+                    .lineLimit(3...8)
             }
+            HStack {
+                Button("清空") { voice.transcript = "" }.disabled(voice.dictating || voice.transcript.isEmpty)
+                Button("展示") {
+                    engine.windows.openContent(.text, value: voice.transcript, title: "语音转写")
+                    showingTranscript = false
+                }.disabled(voice.transcript.isEmpty)
+                Spacer()
+                #if os(macOS)
+                Button("发送到 DSH") { voice.sendDraft() }
+                    .disabled(!engine.conversation.online || engine.conversation.sending || voice.finishing || voice.transcript.isEmpty)
+                #endif
+            }
+            #if os(macOS)
+            Text(engine.conversation.online ? engine.conversation.status : "未连接 DSH，草稿保留在本机。")
+                .font(.caption).foregroundStyle(.secondary)
+            #endif
         }
-        .padding(15)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+        .padding(20)
+        .frame(idealWidth: 420)
+        .presentationDetents([.medium])
     }
 
     private var transcriptStatus: String {
@@ -352,6 +370,30 @@ struct ContentView: View {
     }
 }
 
+private struct LiveSpeechLine: View {
+    let voice: VoiceAttention
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let text = voice.liveText
+        Group {
+            if !text.isEmpty {
+                HStack(spacing: 7) {
+                    Image(systemName: "waveform").accessibilityHidden(true)
+                    Text(verbatim: String(text.suffix(160)))
+                        .lineLimit(1).truncationMode(.head)
+                }
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.primary)
+                .shadow(color: scheme == .dark ? .black : .white, radius: 2)
+                .frame(maxWidth: 680)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: text.isEmpty)
+    }
+}
+
 /// Small, transient status: what Broski is paying attention to.
 private struct StatusPill: View {
     let engine: PersonaEngine
@@ -371,11 +413,12 @@ private struct StatusPill: View {
 
     private var text: (String, String)? {
         switch voice.status {
-        case .denied: return ("Microphone access is off in Settings", "mic.slash")
-        case .unavailable: return ("Microphone unavailable", "mic.slash")
-        case .starting: return ("Starting microphone…", "ear")
+        case .denied: return ("请在系统隐私设置中允许 Broski 使用麦克风", "mic.slash")
+        case .unavailable: return (voice.dictationError ?? "请检查麦克风输入", "mic.slash")
+        case .starting: return nil
         case .listening, .off: break
         }
+        if let error = voice.dictationError { return (error, "mic.slash") }
         if face.isOn && engine.windows.count > 0 {
             if let feedback = face.handFeedback { return (feedback, "hand.raised.fill") }
             if face.seesHand { return ("左右划切换，双指开合缩放", "hand.raised.fill") }
@@ -389,6 +432,6 @@ private struct StatusPill: View {
         case .off: break
         }
         if engine.isAsleep { return ("Sleeping — tap to wake", "moon.zzz") }
-        return voice.status == .listening ? ("Listening", "ear") : nil
+        return nil
     }
 }

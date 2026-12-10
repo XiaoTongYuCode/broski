@@ -132,7 +132,11 @@ final class PersonaRenderer: NSObject, MTKViewDelegate {
         let dt = now - (lastTime ?? now)
         if lastTime == nil { dark = Spring(darkTarget) }
         lastTime = now
-        engine.step(dt)
+        // Sleeping draws at 10 Hz. Keep simulation time accurate without
+        // exceeding the spring integrator’s 50 ms step or catching up a long stall.
+        let elapsed = min(dt, 0.15)
+        let steps = max(1, Int(ceil(elapsed / 0.05)))
+        for _ in 0..<steps { engine.step(elapsed / Double(steps)) }
         let darkness = dark.step(darkTarget, min(dt, 0.05), 9)
 
         // Keep animation time moving when the GPU falls behind. Skip a draw

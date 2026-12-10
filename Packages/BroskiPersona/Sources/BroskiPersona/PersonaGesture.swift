@@ -22,20 +22,20 @@ public enum PersonaGesture: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .blink: "Blink"
-        case .doubleBlink: "Double blink"
-        case .winkLeft: "Wink left"
-        case .winkRight: "Wink right"
-        case .smile: "Smile"
-        case .tilt: "Tilt"
-        case .nod: "Nod"
-        case .shake: "Shake"
-        case .lookAround: "Look around"
-        case .surprised: "Surprised"
-        case .squint: "Squint"
-        case .think: "Think"
-        case .listen: "Listen"
-        case .sleep: "Sleep"
+        case .blink: "眨眼"
+        case .doubleBlink: "双眨眼"
+        case .winkLeft: "眨左眼"
+        case .winkRight: "眨右眼"
+        case .smile: "微笑"
+        case .tilt: "歪头"
+        case .nod: "点头"
+        case .shake: "摇头"
+        case .lookAround: "环顾"
+        case .surprised: "惊讶"
+        case .squint: "眯眼"
+        case .think: "思考"
+        case .listen: "倾听"
+        case .sleep: "睡眠"
         }
     }
 

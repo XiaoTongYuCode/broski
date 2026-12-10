@@ -2,6 +2,7 @@ import SwiftUI
 import WebKit
 
 struct RichPreview: View {
+    let item: ToolWindow
     let kind: DisplayKind
     let text: String
     let language: String
@@ -26,6 +27,7 @@ struct RichPreview: View {
                 ContentUnavailableView("无法预览", systemImage: "doc", description: Text(failure))
             } else if let page {
                 WebView(page)
+                    .previewThumbnail(item, page: page)
                     .backgroundExtensionEffect()
                     .safeAreaInset(edge: .top, spacing: 0) {
                         Color.clear.frame(height: kind == .html && !source ? PaneChrome.height : 0)

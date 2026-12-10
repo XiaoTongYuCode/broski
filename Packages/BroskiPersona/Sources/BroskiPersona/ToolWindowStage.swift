@@ -11,34 +11,6 @@ private struct Arrival: ViewModifier {
     }
 }
 
-// Animate a transform only. Native previews keep their layout and playback.
-private struct FloatMotion: ViewModifier {
-    let id: UUID
-    let enabled: Bool
-    @Environment(\.scenePhase) private var phase
-    @State private var hovering = false
-    @State private var lift = 0.0
-
-    func body(content: Content) -> some View {
-        let moving = enabled && !hovering && phase == .active
-        let duration = 2.4 + Double(id.uuid.0) / 200
-        return content.offset(y: lift)
-            .onHover { hovering = $0 }
-            .task(id: moving) {
-                guard moving else {
-                    withAnimation(.easeOut(duration: 0.2)) { lift = 0 }
-                    return
-                }
-                var target = id.uuid.1.isMultiple(of: 2) ? 2.4 : -2.4
-                while !Task.isCancelled {
-                    withAnimation(.easeInOut(duration: duration)) { lift = target }
-                    try? await Task.sleep(for: .seconds(duration))
-                    target.negate()
-                }
-            }
-    }
-}
-
 struct ToolWindowStage: View {
     let windows: ToolWindows
     let verticalBias: Double
@@ -60,16 +32,15 @@ struct ToolWindowStage: View {
                     let rect = row.frame(i) { items[$0].aspect }
                     let wing = row.wing(i)
                     let active = i == row.index
-                    panel(item, selected: active, expanded: active && row.expanded)
+                    panel(item, selected: active, expanded: active && row.expanded, depth: row.depth(i))
                         .frame(width: rect.width, height: rect.height)
                         .rotation3DEffect(.degrees(-wing * 9), axis: (0, 1, 0), perspective: 0.36)
-                        .brightness(wing == 0 ? 0 : -0.13)
+                        .brightness(-min(0.19, Double(row.depth(i)) * 0.035))
                         .opacity(active ? 1 : 1 - row.expansion)
                         .allowsHitTesting(active || !row.expanded)
                         .accessibilityHidden(!active && row.expanded)
-                        .modifier(FloatMotion(id: item.id, enabled: !item.isBrowser && !calm && row.expansion == 0))
                         .position(x: rect.midX + drag, y: rect.midY)
-                        .zIndex(active ? 3 : wing == 0 ? 2 : 1)
+                        .zIndex(active ? 3 : 2 - Double(row.depth(i)))
                         .transition(calm ? .opacity : .modifier(active: Arrival(hidden: true), identity: Arrival(hidden: false)))
                 }
                 if windows.count > 0 {
@@ -118,22 +89,27 @@ struct ToolWindowStage: View {
         #endif
     }
 
-    private func panel(_ item: ToolWindow, selected: Bool, expanded: Bool) -> some View {
+    private func panel(_ item: ToolWindow, selected: Bool, expanded: Bool, depth: Int) -> some View {
         let shape = RoundedRectangle(cornerRadius: expanded ? 0 : 14, style: .continuous)
         return GeometryReader { bounds in
             let scale = min(1, max(1, bounds.size.width) / max(1, item.minimumReadingWidth))
-            WindowContent(item: item, selected: selected)
-                .id(item.displayInstance)
-                .frame(width: bounds.size.width / scale, height: bounds.size.height / scale)
-                .scaleEffect(scale, anchor: .topLeading)
+            if depth == 0 {
+                WindowContent(item: item, selected: selected)
+                    .id(item.displayInstance)
+                    .frame(width: bounds.size.width / scale, height: bounds.size.height / scale)
+                    .scaleEffect(scale, anchor: .topLeading)
+                    .transaction { $0.animation = nil }
+            } else {
+                FrozenWindow(item: item)
+            }
         }
-        .background(.regularMaterial)
+        .background(canvasColor)
         .clipShape(shape)
         .overlay {
             shape.strokeBorder(selected ? Color.cyan.opacity(0.48) : Color.primary.opacity(0.13),
                                lineWidth: expanded ? 0 : 1).allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(expanded ? 0 : 0.15), radius: 12, y: 6)
+        .shadow(color: .black.opacity(expanded ? 0 : 0.15), radius: depth == 0 ? 10 : 4, y: depth == 0 ? 5 : 2)
         .overlay {
             if !selected {
                 Color.clear.contentShape(Rectangle()).onTapGesture { windows.select(item.id) }

@@ -1,8 +1,9 @@
 // Loaded inside DSH. Resolve the host's own tool and message contracts.
+import { connectConversation } from './conversation.mjs'
 import { createRequire } from 'node:module'
 import { previews, publicSource } from './previews.mjs'
 import { connect } from 'node:net'
-import { randomUUID } from 'node:crypto'
+import { connectActivity } from './activity.mjs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -46,6 +47,7 @@ const placement = string('Single-window placement preference for the stage: left
 const id = { ...string('Stable window UUID from current state.'), required: true }
 
 export function apply(ctx) {
+  connectConversation(ctx, request)
   function tool(name, description, parameters, action) {
     ctx.tools.register(defineTool({
       name, description, parameters,
@@ -109,52 +111,7 @@ export function apply(ctx) {
     }
   }
 
-  // Keep a per-turn lease alive during long requests.
-  const runs = new Map()
-  function publish(run, phase) {
-    const packet = { action: 'run', run: run.id, phase, calls: Object.fromEntries(run.calls) }
-    run.pending = run.pending.then(() => request(packet)).catch(() => {})
-  }
-  function finish(key) {
-    const run = runs.get(key)
-    if (!run) return
-    clearInterval(run.timer)
-    runs.delete(key)
-    publish(run, 'end')
-  }
-  ctx.on('session/event', (session, event) => {
-    const key = session.id
-    if (event.type === 'turn/start') {
-      finish(key)
-      const run = { id: randomUUID(), calls: new Map(), inputs: new Map(), pending: Promise.resolve() }
-      runs.set(key, run)
-      publish(run, 'start')
-      run.timer = setInterval(() => publish(run, 'heartbeat'), 15000)
-      run.timer.unref()
-      return
-    }
-    const run = runs.get(key)
-    if (!run) return
-    if (event.type === 'turn/end') return finish(key)
-    if (event.type === 'tool/call' && !event.data.name.startsWith('broski_')) {
-      const { callId, name, arguments: raw } = event.data
-      if (['read','edit','write','apply_patch','str_replace_editor','web_search'].includes(name)) {
-        let args = {}
-        try { args = typeof raw === 'string' ? JSON.parse(raw) : raw ?? {} } catch {}
-        run.inputs.set(callId, { name, args })
-      }
-      run.calls.set(callId, name)
-      publish(run, 'tools')
-    }
-    if (event.type === 'tool/result') {
-      const id = event.data.message?.toolCallId
-      if (run.calls.delete(id)) publish(run, 'tools')
-      const call = run.inputs.get(id)
-      run.inputs.delete(id)
-      if (call) void preview(call, event.data).catch(() => {})
-    }
-  })
-  ctx.on('dispose', () => { for (const key of runs.keys()) finish(key) })
+  connectActivity(ctx, request, preview)
 
   // Read on every inference boundary, including steps following a tool or a manual gesture.
   ctx.on('agent/pre-step', async ({ signal }, next) => {

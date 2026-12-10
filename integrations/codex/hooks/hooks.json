@@ -1,0 +1,61 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 -I -B \"$PLUGIN_ROOT/hooks/preview.py\"",
+            "timeout": 2
+          }
+        ],
+        "matcher": "^(mcp__.*(cua_repl|computer|desktop_use|browser|playwright|puppeteer|chrome_devtools|node_repl).*|computer_use|browser_use)$"
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 -I -B \"$PLUGIN_ROOT/hooks/preview.py\"",
+            "timeout": 2
+          }
+        ],
+        "matcher": "^(mcp__.*(cua_repl|computer|desktop_use|browser|playwright|puppeteer|chrome_devtools|node_repl).*|computer_use|browser_use)$"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 -I -B \"$PLUGIN_ROOT/hooks/preview.py\"",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 -I -B \"$PLUGIN_ROOT/hooks/preview.py\"",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 -I -B \"$PLUGIN_ROOT/hooks/preview.py\"",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -28,3 +28,27 @@ struct DictationTests {
         #expect(end == nil)
     }
 }
+
+extension DictationTests {
+    @Test func monoCapturePreservesOrderAndFinishesBetweenTurns() async throws {
+        for _ in 0..<3 {
+            let input = DictationInput()
+            input.append([0.25, -0.5])
+            input.append([0, 0.125])
+            input.continuation.finish()
+            var chunks: [[Float]] = []
+            for try await chunk in input.samples { chunks.append(chunk) }
+            #expect(chunks == [[0.25, -0.5], [0, 0.125]])
+        }
+    }
+
+    @Test func overloadedCaptureReportsDroppedAudio() async throws {
+        let input = DictationInput()
+        for _ in 0..<1000 { input.append([0]) }
+        input.continuation.finish()
+        do {
+            for try await _ in input.samples {}
+            Issue.record("Dropped audio must not be submitted as a complete utterance")
+        } catch is DictationFailure {}
+    }
+}

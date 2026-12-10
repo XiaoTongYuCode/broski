@@ -34,6 +34,7 @@ public final class PersonaEngine {
     public var toolAppearance: [String: ToolAppearance] = [:]
     let tools = ToolCalls()
     public let windows = ToolWindows()
+    public let conversation = Conversation()
     private var tracking: AttentionSource = .idle
     public var attention: AttentionSource { tools.focus == nil && (tracking == .face || windows.look == nil) ? tracking : .tool }
     public private(set) var isAsleep = false
@@ -50,6 +51,66 @@ public final class PersonaEngine {
     @ObservationIgnored private var saccade = SIMD2<Double>.zero
     @ObservationIgnored private var springs = Springs()
 
+    @ObservationIgnored var thinkingRuns = Set<String>()
+    @ObservationIgnored var nextIdleGesture = ContinuousClock.now.advanced(by: .seconds(Int.random(in: 60...300)))
+    @ObservationIgnored private var spontaneous: (gesture: PersonaGesture, start: Double)?
+    @ObservationIgnored private var sustained: (gesture: PersonaGesture, start: Double)?
+    @ObservationIgnored private var speechUntil = 0.0
+    @ObservationIgnored private var surpriseUntil = 0.0
+
+    func heardSpeech() { speechUntil = time + 1.4 }
+
+    func toolFailed() {
+        guard !isAsleep, time >= surpriseUntil else { return }
+        surpriseUntil = time + PersonaGesture.surprised.duration
+        spontaneous = nil
+    }
+
+    // Keep a quiet, open microphone from masking a model turn.
+    var automaticGesture: PersonaGesture? {
+        guard !isAsleep else { return nil }
+        if time < surpriseUntil { return .surprised }
+        if reactionName != nil, ContinuousClock.now < reactionUntil { return nil }
+        if listening && time < speechUntil { return .listen }
+        if !thinkingRuns.isEmpty { return .think }
+        if let clip = spontaneous, time - clip.start < clip.gesture.duration { return clip.gesture }
+        return nil
+    }
+
+    var currentReaction: String {
+        automaticGesture?.rawValue ?? (ContinuousClock.now < reactionUntil ? reactionName ?? "idle" : "idle")
+    }
+
+    private func idleGesture(at now: ContinuousClock.Instant) {
+        guard !isAsleep, !calm, now >= nextIdleGesture, now >= reactionUntil,
+              remoteRuns.isEmpty, activeCalls.isEmpty, tools.displayed.isEmpty,
+              now >= (directedLook?.until ?? lastInteraction), automaticGesture == nil,
+              tracking != .joystick else { return }
+        // Ambient movement must never count as user activity or postpone sleep.
+        spontaneous = (Bool.random() ? .tilt : .lookAround, time)
+        nextIdleGesture = now.advanced(by: .seconds(Int.random(in: 60...300)))
+    }
+
+    private func automaticPose() -> PoseDelta {
+        let gesture = automaticGesture
+        if gesture != .tilt && gesture != .lookAround { spontaneous = nil }
+        if sustained?.gesture != gesture { sustained = gesture.map { ($0, time) } }
+        guard let clip = sustained else { return PoseDelta() }
+        let elapsed = time - clip.start
+        switch clip.gesture {
+        case .think, .listen:
+            // Hold the pose through long utterances and inference. Keep the glow
+            // moving without restarting the head movement on every token.
+            let phase = min(elapsed, 0.7)
+            var delta = clip.gesture.delta(at: phase)
+            let strength = envelope(phase / clip.gesture.duration, attack: 0.18)
+            delta.glow = strength * (0.28 + 0.16 * sin(elapsed * 4))
+            return delta
+        case .surprised: return clip.gesture.delta(at: clip.gesture.duration - (surpriseUntil - time))
+        default: return clip.gesture.delta(at: time - (spontaneous?.start ?? clip.start))
+        }
+    }
+
     @ObservationIgnored var voiceResponse = PoseDelta()
 
     public init() {
@@ -60,7 +121,15 @@ public final class PersonaEngine {
         didSet { lastInteraction = .now }
     }
     public var listening = false {
-        didSet { if listening { interact() } else { lastInteraction = .now } }
+        didSet {
+            if listening {
+                interact()
+                if remoteRuns.isEmpty { heardSpeech() }
+            } else {
+                speechUntil = 0
+                lastInteraction = .now
+            }
+        }
     }
     public var appearance = ""
     @ObservationIgnored var lastInteraction = ContinuousClock.now
@@ -83,6 +152,7 @@ public final class PersonaEngine {
         for key in Array(remoteRuns.keys) where remoteRuns[key]! <= now {
             finishRemoteRun(key)
         }
+        defer { idleGesture(at: now) }
         guard autoSleepSeconds > 0, !isAsleep, !listening, activeCalls.isEmpty,
               remoteRuns.isEmpty, now >= reactionUntil, now >= (directedLook?.until ?? lastInteraction),
               now >= lastInteraction.advanced(by: .seconds(autoSleepSeconds)) else { return }
@@ -117,6 +187,7 @@ public final class PersonaEngine {
             return
         }
         interact()
+        spontaneous = nil
         reactionName = gesture.rawValue
         reactionUntil = ContinuousClock.now.advanced(by: .seconds(gesture.duration))
         // Restarting a gesture that is already playing restarts it rather than stacking.
@@ -159,8 +230,9 @@ public final class PersonaEngine {
     // Reading needs only the idle breathing and blink animation. Keep full
     // motion for the entrance, gestures, tracking and active tool animations.
     var renderFPS: Int {
+        if isAsleep, time - sleepStart > 2, tools.displayed.isEmpty { return 10 }
         if time > 2, windows.count > 0, clips.isEmpty, tools.displayed.isEmpty,
-           tracking == .idle, voiceResponse == PoseDelta() { return 30 }
+           tracking == .idle, automaticGesture == nil, voiceResponse == PoseDelta() { return windows.count > 1 ? 20 : 30 }
         return tools.displayed.count > 16 || calm ? 60 : 120
     }
 
@@ -194,13 +266,16 @@ public final class PersonaEngine {
             d.pitch *= motion
             d.lift *= motion
         }
+        d.add(automaticPose())
         for clip in clips { d.add(clip.gesture.delta(at: time - clip.start)) }
         if isAsleep { d.add(PersonaGesture.sleep.delta(at: time - sleepStart)) }
-        if let l = d.look { look = simd_mix(look, l, SIMD2(repeating: d.lookWeight)) }
+
 
         let wasWatchingTool = tools.focus != nil
         let toolLook = tools.step(time: time, calm: calm) ?? (tracking == .face ? nil : windows.look)
         if let toolLook, !isAsleep { look = toolLook }
+        // A display can guide idle gaze, but must not pin the eyes during a glance.
+        if let l = d.look, tools.focus == nil { look = simd_mix(look, l, SIMD2(repeating: d.lookWeight)) }
         if wasWatchingTool, tools.focus == nil, tracking == .pointer { targetSetAt = time }
 
         if let directedLook, !isAsleep, ContinuousClock.now < directedLook.until {
@@ -265,6 +340,10 @@ public final class PersonaEngine {
     @ObservationIgnored private var sleepStart = 0.0
 
     private func sleep() {
+        spontaneous = nil
+        sustained = nil
+        surpriseUntil = 0
+        speechUntil = 0
         reactionName = nil
         reactionUntil = .now
         directedLook = nil
@@ -274,6 +353,7 @@ public final class PersonaEngine {
     }
 
     private func wake() {
+        nextIdleGesture = .now.advanced(by: .seconds(Int.random(in: 60...300)))
         isAsleep = false
         clips.removeAll()
         clips.append((.surprised, time))

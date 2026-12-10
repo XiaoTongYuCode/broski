@@ -20,6 +20,21 @@ import Testing
         #expect(w.count == 1)
     }
 
+    @Test func agentCanFocusDeepWindowsAndRestoreTheStack() throws {
+        let windows = ToolWindows()
+        let ids = (0..<10).map { windows.openMarkdown("Body", title: "Window \($0)") }
+        func visibleCount() throws -> Int {
+            let rows = try #require(windows.displayState()["windows"] as? [[String: Any]])
+            return rows.filter { $0["visible"] as? Bool == true }.count
+        }
+        #expect(try visibleCount() == 10)
+        try windows.performDisplay(.init(action: "focus", id: ids[4], zoom: 2.5))
+        #expect(windows.selected == ids[4])
+        #expect(try visibleCount() == 1)
+        try windows.performDisplay(.init(action: "focus", id: ids[4], zoom: 1))
+        #expect(try visibleCount() == 10)
+    }
+
     @Test func lifetimeAndReplacement() async throws {
         let w = ToolWindows()
         w.defaultDisplaySeconds = 1

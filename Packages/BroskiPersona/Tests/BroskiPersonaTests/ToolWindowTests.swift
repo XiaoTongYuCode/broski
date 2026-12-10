@@ -25,15 +25,16 @@ struct ToolWindowTests {
         #expect(windows.selected == nil)
     }
 
-    @Test func orbitKeepsFourUniqueNeighboursAndFitsDifferentScreens() {
+    @Test func orbitKeepsUniqueNeighboursAndFitsDifferentScreens() {
         for size in [CGSize(width: 320, height: 710), CGSize(width: 828, height: 315),
                      CGSize(width: 1200, height: 800)] {
-            for n in [1, 2, 3, 4, 1000] {
+            for n in [1, 2, 3, 4, 5, 10, 23, 1000] {
                 for index in Set([0, n / 2, n - 1]) {
                     for placement in WindowPlacement.allCases {
                         let orbit = WindowOrbit(size: size, count: n, index: index, placement: placement, zoom: 1)
-                        #expect(Set(orbit.visible).count == min(n, 4))
+                        #expect(Set(orbit.visible).count == min(n, 2 + 2 * WindowOrbit.maxDepth))
                         #expect(orbit.visible.contains(index))
+                        #expect(orbit.visible.filter { orbit.depth($0) == 0 }.count <= 2)
                         #expect(orbit.wing(index) == 0)
                         for i in orbit.visible {
                             for aspect in [0.56, 1, 1.78] {
@@ -69,6 +70,26 @@ struct ToolWindowTests {
         #expect(frames[2].intersects(frames[1]))
         #expect(frames[2].maxX > frames[1].maxX)
         #expect(frames[3].intersects(frames[0]))
+    }
+
+    @Test func tenWindowsRecedeAndAnyWindowCanLead() {
+        let size = CGSize(width: 1280, height: 768)
+        for index in 0..<10 {
+            let orbit = WindowOrbit(size: size, count: 10, index: index, placement: .below, zoom: 1)
+            #expect(Set(orbit.visible) == Set(0..<10))
+            #expect(orbit.depth(index) == 0)
+            for side in [-1.0, 1.0] {
+                let wing = orbit.visible.filter { orbit.wing($0) == side }.sorted { orbit.depth($0) < orbit.depth($1) }
+                let frames = wing.map { orbit.frame($0) { _ in 1.55 } }
+                for (near, far) in zip(frames, frames.dropFirst()) {
+                    #expect(far.width < near.width)
+                    #expect(far.minY < near.minY)
+                    #expect(abs(far.midX - 640) < abs(near.midX - 640))
+                }
+            }
+            let full = WindowOrbit(size: size, count: 10, index: index, placement: .below, zoom: 2.5)
+            #expect(full.visible == [index])
+        }
     }
 
     @Test func pagingWrapsInBothDirections() {

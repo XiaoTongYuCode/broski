@@ -30,6 +30,19 @@ struct BrowserLayoutTests {
         #expect(engine.renderFPS == 120)
     }
 
+    @Test func multipleWindowsThrottleOnlyWhileIdle() {
+        let engine = PersonaEngine()
+        engine.windows.openMarkdown("A", title: "First")
+        engine.windows.openMarkdown("B", title: "Second")
+        for _ in 0..<150 { engine.step(1.0 / 60) }
+        #expect(engine.renderFPS == 20)
+        engine.setSleeping(true)
+        for _ in 0..<60 { engine.step(0.05) }
+        #expect(engine.renderFPS == 10)
+        engine.interact()
+        #expect(engine.renderFPS == 120)
+    }
+
     #if os(macOS)
     @Test func fixedWidthFitsAndRecoversAfterResizing() async throws {
         let config = WKWebViewConfiguration()
