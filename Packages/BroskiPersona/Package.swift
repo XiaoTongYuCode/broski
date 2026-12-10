@@ -10,7 +10,7 @@ let package = Package(
     targets: [
         .target(
             name: "BroskiPersona",
-            resources: [.copy("Resources/Head.usdz")]
+            resources: [.copy("Resources/Head.usdz"), .copy("Resources/Preview")]
         ),
         .testTarget(name: "BroskiPersonaTests", dependencies: ["BroskiPersona"]),
     ]

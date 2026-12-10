@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     let engine: PersonaEngine
     let voice: VoiceAttention
+    @State private var composing: DisplayKind?
     @State private var choosingFiles = false
     @State private var enteringURL = false
     @State private var address = ""
@@ -15,6 +16,7 @@ struct ContentView: View {
     #else
     @State private var showTuning = false
     #endif
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     /// "light", "dark", or "" to follow the system.
     @AppStorage("appearance") private var appearance = ""
@@ -80,6 +82,10 @@ struct ContentView: View {
     private var stage: some View {
         PersonaView(engine: engine, verticalBias: 0.01)
             .ignoresSafeArea(.container, edges: .vertical)
+            .onChange(of: scenePhase, initial: true) { _, phase in face.setActive(phase == .active) }
+            .onDisappear { face.setActive(false) }
+            .onAppear { face.setActive(scenePhase == .active) }
+            .sheet(item: $composing) { DisplayComposer(windows: engine.windows, initial: $0) }
             .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
                 do {
                     for url in try result.get() { engine.windows.openFile(url) }
@@ -97,6 +103,7 @@ struct ContentView: View {
             } message: { Text(fileError ?? "") }
             .overlay(alignment: .top) {
                 StatusPill(engine: engine, face: face, voice: voice)
+                    .allowsHitTesting(false)
                     .padding(.top, 8)
             }
     }
@@ -151,6 +158,11 @@ struct ContentView: View {
 
     private var windowMenu: some View {
         Menu {
+            Button { composing = .markdown } label: { Label("新建展示…", systemImage: "plus.rectangle") }
+            Button { composing = .map } label: { Label("查地图或位置…", systemImage: "map") }
+            Button { composing = .weather } label: { Label("查天气…", systemImage: "cloud.sun") }
+            Button { DisplayComposer.showcase(engine.windows) } label: { Label("体验多窗口 · 上海", systemImage: "rectangle.3.group") }
+            Divider()
             Button { choosingFiles = true } label: { Label("Open files…", systemImage: "folder") }
             Button { address = ""; enteringURL = true } label: { Label("Open website…", systemImage: "globe") }
             Button { showReferences() } label: { Label("Mercy references", systemImage: "film.stack") }
@@ -166,7 +178,7 @@ struct ContentView: View {
                 Button("Close all windows") { engine.windows.closeAll() }
             }
         } label: { Label("Content windows", systemImage: "rectangle.stack.badge.plus") }
-        .help("Open files, websites and reference windows")
+        .help("新建展示、打开文件或网页、查询地图和天气")
     }
 
     private func showReferences() {
@@ -201,12 +213,12 @@ struct ContentView: View {
         Button {
             face.toggle()
         } label: {
-            Label(face.isOn ? "Stop eye contact" : "Eye contact",
+            Label(face.isOn ? "关闭眼神追踪和隔空手势" : "开启眼神追踪和隔空手势",
                   systemImage: face.isOn ? "eye.fill" : "eye")
                 .foregroundStyle(face.isOn ? Color.accentColor : Color.primary)
         }
         .accessibilityValue(face.isOn ? "On" : "Off")
-        .help("Let Broski find you with the camera and look at you")
+        .help("眼神追踪和隔空手势 · 左右划切换窗口，拇指和食指开合缩放。仅在本机识别。")
     }
 
     private var listeningButton: some View {
@@ -256,12 +268,16 @@ private struct StatusPill: View {
         case .starting: return ("Starting microphone…", "ear")
         case .listening, .off: break
         }
+        if face.isOn && engine.windows.count > 0 {
+            if let feedback = face.handFeedback { return (feedback, "hand.raised.fill") }
+            if face.seesHand { return ("左右划切换，双指开合缩放", "hand.raised.fill") }
+        }
         switch face.status {
         case .denied: return ("Camera access is off in Settings", "video.slash")
         case .unavailable: return ("No camera available", "video.slash")
-        case .starting: return ("Looking for you…", "eye")
-        case .watching: return ("Can't see you yet", "eye")
-        case .sawYou: return ("Eye contact", "eye.fill")
+        case .starting: return ("正在启动摄像头…", "eye")
+        case .watching: return ("请面向摄像头", "eye")
+        case .sawYou: return ("眼神追踪中", "eye.fill")
         case .off: break
         }
         if engine.isAsleep { return ("Sleeping — tap to wake", "moon.zzz") }

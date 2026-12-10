@@ -31,7 +31,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Broski
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.entertainment
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Broski listens to your volume and pauses to react while the ear is on. Audio stays on your device."
-        INFOPLIST_KEY_NSCameraUsageDescription: "Broski uses the camera to find your face so it can look at you. Video never leaves your device."
+        INFOPLIST_KEY_NSCameraUsageDescription: "Broski uses the camera for optional hand gestures and eye contact. Frames are processed on this device."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"

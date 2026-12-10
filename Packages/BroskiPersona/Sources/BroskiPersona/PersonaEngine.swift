@@ -35,7 +35,7 @@ public final class PersonaEngine {
     let tools = ToolCalls()
     public let windows = ToolWindows()
     private var tracking: AttentionSource = .idle
-    public var attention: AttentionSource { tools.focus == nil && windows.look == nil ? tracking : .tool }
+    public var attention: AttentionSource { tools.focus == nil && (tracking == .face || windows.look == nil) ? tracking : .tool }
     public private(set) var isAsleep = false
     /// Reduce idle motion (respect Reduce Motion).
     public var calm = false
@@ -153,7 +153,7 @@ public final class PersonaEngine {
         if let l = d.look { look = simd_mix(look, l, SIMD2(repeating: d.lookWeight)) }
 
         let wasWatchingTool = tools.focus != nil
-        let toolLook = tools.step(time: time, calm: calm) ?? windows.look
+        let toolLook = tools.step(time: time, calm: calm) ?? (tracking == .face ? nil : windows.look)
         if let toolLook, !isAsleep { look = toolLook }
         if wasWatchingTool, tools.focus == nil, tracking == .pointer { targetSetAt = time }
 

@@ -4,6 +4,22 @@ import WebKit
 
 @MainActor
 struct BrowserLayoutTests {
+    @Test func automaticRedirectsAreBoundedPerWindow() {
+        let guardA = RedirectGuard()
+        let guardB = RedirectGuard()
+        let url = URL(string: "https://example.org/")!
+        for i in 0..<5 {
+            #expect(guardA.allows(url, at: Double(i) / 10))
+        }
+        #expect(!guardA.allows(url, at: 0.6))
+        #expect(guardA.message != nil)
+        #expect(guardB.allows(url, at: 0.6))
+        guardA.reset()
+        #expect(guardA.allows(url, at: 0.7))
+        #expect(guardA.message == nil)
+        #expect(guardA.allows(url, at: 6))
+    }
+
     @Test func readingRateRecoversForInteraction() {
         let engine = PersonaEngine()
         engine.windows.openMarkdown("Read", title: "Test")

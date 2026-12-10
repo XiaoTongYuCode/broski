@@ -17,16 +17,20 @@ struct WindowContent: View {
         case .web(let url):
             BrowserPane(item: item, initial: url)
         case .markdown(let text):
-            ReadingPane(source: text)
+            RichPreview(kind: .markdown, text: text, language: "", title: item.title)
+        case .content(let kind, let value, let language):
+            TypedPane(item: item, kind: kind, value: value, language: language)
         case .file(let file):
             let url = file.url
             let type = UTType(filenameExtension: url.pathExtension)
-            if type?.conforms(to: .movie) == true {
+            if let format = DisplayKind.file(url) {
+                FileTextPreview(item: item, url: url, kind: format)
+            } else if type?.conforms(to: .audio) == true {
+                AudioPane(item: item, url: url, selected: selected)
+            } else if type?.conforms(to: .movie) == true {
                 MoviePane(item: item, url: url, selected: selected)
             } else if type?.conforms(to: .image) == true {
                 PicturePane(item: item, url: url)
-            } else if ["md", "markdown", "txt"].contains(url.pathExtension.lowercased()) {
-                TextFilePane(item: item, url: url)
             } else {
                 DocumentPane(url: url)
                     .task(id: url) {
@@ -117,61 +121,11 @@ private struct MoviePane: View {
     }
 }
 
-private struct TextFilePane: View {
-    let item: ToolWindow
-    let url: URL
-    @State private var text: String?
-    @State private var error: String?
-
-    var body: some View {
-        Group {
-            if let text {
-                if url.pathExtension.lowercased() == "txt" {
-                    ScrollView { Text(text).textSelection(.enabled).padding() }
-                } else { ReadingPane(source: text) }
-            } else if let error {
-                ContentUnavailableView("Cannot read file", systemImage: "doc", description: Text(error))
-            } else { ProgressView() }
-        }
-        .task(id: url) {
-            do {
-                text = try await Task.detached(priority: .userInitiated) { [url] in
-                    try String(contentsOf: url, encoding: .utf8)
-                }.value
-                if let text { item.aspect = ToolWindow.readingAspect(text) }
-            } catch { self.error = error.localizedDescription }
-        }
-    }
-}
-
-private struct ReadingPane: View {
-    let source: String
-    @State private var lines: [String] = []
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 7) {
-                ForEach(lines.indices, id: \.self) { i in
-                    let line = lines[i]
-                    let level = line.prefix(while: { $0 == "#" }).count
-                    let body = level > 0 ? String(line.dropFirst(level)).trimmingCharacters(in: .whitespaces) : line
-                    Text(LocalizedStringKey(body.hasPrefix("- ") ? "• " + body.dropFirst(2) : body))
-                        .font(level == 1 ? .title2.bold() : level > 1 ? .headline : .body)
-                        .lineSpacing(3)
-                        .textSelection(.enabled)
-                }
-            }.padding(18)
-        }
-        .task(id: source) {
-            lines = await Task.detached { [source] in source.components(separatedBy: "\n") }.value
-        }
-    }
-}
-
 private struct BrowserPane: View {
     let item: ToolWindow
     let initial: URL
-    @State private var page = BrowserLayout.makePage()
+    @State private var session = BrowserSession()
+    private var page: WebPage { session.page }
     @State private var address = ""
     @State private var failure: String?
     @FocusState private var editing: Bool
@@ -195,10 +149,12 @@ private struct BrowserPane: View {
                             return
                         }
                         editing = false
+                        session.redirects.reset()
                         failure = nil
                         page.load(url)
                     }
                 Button {
+                    session.redirects.reset()
                     failure = nil
                     if page.url == nil { page.load(item.lastURL ?? initial) }
                     else { page.reload() }
@@ -210,11 +166,12 @@ private struct BrowserPane: View {
             WebView(page)
                 .overlay(alignment: .top) {
                     if page.isLoading { ProgressView(value: page.estimatedProgress).progressViewStyle(.linear) }
-                    if let failure {
-                        Text(failure).font(.callout).padding(10).background(.regularMaterial)
+                    if let message = session.redirects.message ?? failure {
+                        Text(message).font(.callout).padding(10).background(.regularMaterial)
                     }
                 }
         }
+        .onChange(of: page.isLoading) { _, loading in if loading { failure = nil } }
         .onChange(of: page.url) { _, url in
             guard let url else { return }
             item.lastURL = url

@@ -20,7 +20,7 @@ final class FileAccess {
 @MainActor @Observable
 final class ToolWindow: Identifiable {
     enum Source {
-        case file(FileAccess), web(URL), markdown(String)
+        case file(FileAccess), web(URL), markdown(String), content(DisplayKind, String, String)
     }
     let id = UUID()
     let source: Source
@@ -35,6 +35,7 @@ final class ToolWindow: Identifiable {
         switch source {
         case .web: return 320
         case .markdown: return 245
+        case .content: return 320
         case .file(let file):
             return ["md", "markdown", "txt"].contains(file.url.pathExtension.lowercased()) ? 245 : 0
         }
@@ -42,6 +43,12 @@ final class ToolWindow: Identifiable {
     var lastURL: URL?
     @ObservationIgnored weak var browser: WebPage?
     var playbackTime = 0.0
+    var matches: [Point] = []
+    var lastForecast: (point: Point, result: Forecast, fetched: Date)?
+    var place: Point?
+    var deadline: Date?
+    var remaining: TimeInterval?
+    var calendarDate = Date()
 
     init(_ source: Source, title: String) {
         self.source = source
@@ -49,6 +56,7 @@ final class ToolWindow: Identifiable {
         switch source {
         case .web: aspect = 1.55
         case .markdown(let text): aspect = Self.readingAspect(text)
+        case .content(let kind, _, _): aspect = kind.aspect
         case .file(let file):
             if ["pdf", "doc", "docx"].contains(file.url.pathExtension.lowercased()) { aspect = 0.76 }
         }
@@ -100,6 +108,28 @@ public final class ToolWindows {
     public func openMarkdown(_ text: String, title: String) -> UUID {
         append(ToolWindow(.markdown(text), title: title))
     }
+
+    /// Open a typed result without writing a temporary file.
+    @discardableResult
+    public func openContent(_ kind: DisplayKind, value: String, title: String? = nil, language: String = "") -> UUID {
+        append(ToolWindow(.content(kind, value, language), title: title ?? kind.rawValue))
+    }
+
+    @discardableResult
+    public func openCode(_ code: String, language: String = "", title: String = "代码") -> UUID {
+        openContent(.code, value: code, title: title, language: language)
+    }
+
+    @discardableResult
+    public func openHTML(_ html: String, title: String = "HTML") -> UUID {
+        openContent(.html, value: html, title: title)
+    }
+
+    @discardableResult
+    public func openMap(_ place: String) -> UUID { openContent(.map, value: place, title: place) }
+
+    @discardableResult
+    public func openWeather(_ place: String) -> UUID { openContent(.weather, value: place, title: place + " · 天气") }
 
     /// Bring a browser window forward and load a new address, including
     /// when its previous WebKit view has already left the visible group.

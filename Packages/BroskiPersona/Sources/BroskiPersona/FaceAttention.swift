@@ -2,7 +2,7 @@
 import Foundation
 import Vision
 
-/// Lets Broski make eye contact: watches the front camera for a face and points the persona at it.
+/// Shares one camera between optional eye contact and window gestures.
 /// Nothing leaves the device; frames are analysed with Vision and dropped.
 @MainActor
 @Observable
@@ -13,46 +13,114 @@ public final class FaceAttention {
 
     public private(set) var status: Status = .off
     private let engine: PersonaEngine
-    private var tracker: FaceTracker?
+    private var tracker: CameraTracker?
     private var lastSeen: Date?
 
     public init(engine: PersonaEngine) {
         self.engine = engine
     }
 
-    public var isOn: Bool { tracker != nil }
+    public private(set) var isOn = false
+    public private(set) var seesHand = false
+    public private(set) var handFeedback: String?
+    @ObservationIgnored private var gestures = HandGestures()
+    @ObservationIgnored private var lastHand: Double = 0
+    @ObservationIgnored private var feedbackUntil: Double = 0
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var active = true
+    @ObservationIgnored private var trackingHands = false
+    @ObservationIgnored private var target: UUID?
+    @ObservationIgnored private var expectedZoom: Double?
 
     public func toggle() { isOn ? stop() : start() }
+    public func start() { guard !isOn else { return }; isOn = true; configure() }
+    public func stop() {
+        isOn = false
+        configure()
+    }
 
-    public func start() {
-        guard tracker == nil else { return }
+    public func setActive(_ value: Bool) {
+        guard value != active else { return }
+        active = value
+        configure()
+    }
+
+    private func configure() {
+        generation += 1
+        gestures = HandGestures()
+        seesHand = false
+        handFeedback = nil
+        lastHand = 0
+        guard active, isOn else {
+            tracker?.stop()
+            tracker = nil
+            status = .off
+            engine.attend(to: nil, source: .face)
+            return
+        }
+        let token = generation
         status = .starting
         Task {
-            guard await Self.requestAccess() else {
-                status = AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined ? .off : .denied
+            let allowed = await Self.requestAccess()
+            guard generation == token else { return }
+            guard allowed else {
+                isOn = false
+                status = .denied
                 return
             }
-            let tracker = makeTracker()
-            guard tracker.start() else {
+            let camera = CameraTracker { [weak self] source, center, hand, time in
+                Task { @MainActor in
+                    guard let self, self.tracker === source else { return }
+                    self.receive(center)
+                    let needsHands = self.engine.windows.count > 0
+                    if needsHands != self.trackingHands {
+                        self.trackingHands = needsHands
+                        source.setHandTracking(needsHands)
+                        self.gestures = HandGestures()
+                        self.seesHand = false
+                        self.handFeedback = nil
+                        self.lastHand = 0
+                    }
+                    if needsHands { self.receiveHand(hand, time: time) }
+                }
+            }
+            trackingHands = engine.windows.count > 0
+            camera.setHandTracking(trackingHands)
+            guard camera.start() else {
+                isOn = false
                 status = .unavailable
                 return
             }
-            self.tracker = tracker
+            tracker = camera
             status = .watching
         }
     }
 
-    private func makeTracker() -> FaceTracker {
-        FaceTracker { [weak self] center in
-            Task { @MainActor in self?.receive(center) }
+    private func receiveHand(_ sample: HandSample?, time: Double) {
+        if sample != nil { lastHand = time }
+        let visible = time - lastHand < 0.32 && lastHand > 0
+        if seesHand != visible { seesHand = visible }
+        if handFeedback != nil && time > feedbackUntil { handFeedback = nil }
+        let windows = engine.windows
+        guard let current = windows.current else { target = nil; return }
+        if target != current.id || expectedZoom != current.zoom {
+            gestures = HandGestures()
+            target = current.id
+            expectedZoom = current.zoom
         }
-    }
-
-    public func stop() {
-        tracker?.stop()
-        tracker = nil
-        status = .off
-        engine.attend(to: nil, source: .face)
+        guard let action = gestures.update(sample, zoom: current.zoom) else { return }
+        switch action {
+        case .move(let direction):
+            guard windows.count > 1 else { return }
+            windows.move(by: direction)
+            handFeedback = "\(direction > 0 ? "←" : "→")  \(windows.index + 1) / \(windows.count)"
+        case .zoom(let value):
+            windows.setZoom(value)
+            handFeedback = value >= WindowOrbit.fillZoom ? "已铺满" : "缩放 \(Int((value * 100).rounded()))%"
+        }
+        target = windows.selected
+        expectedZoom = windows.current?.zoom
+        feedbackUntil = time + 0.85
     }
 
     private func receive(_ center: SIMD2<Double>?) {
@@ -83,14 +151,23 @@ public final class FaceAttention {
 
 /// Camera + Vision pipeline. Lives off the main actor; reports face centres in -1…1 (+y up,
 /// +x towards the viewer's right as they face the screen), or nil when no face is visible.
-private final class FaceTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+private final class CameraTracker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let session = AVCaptureSession()
-    private let queue = DispatchQueue(label: "broski.face", qos: .userInitiated)
-    private let report: @Sendable (SIMD2<Double>?) -> Void
-    private var frame = 0
+    private let queue = DispatchQueue(label: "broski.camera", qos: .userInitiated)
+    private let report: @Sendable (CameraTracker, SIMD2<Double>?, HandSample?, Double) -> Void
+    private let faces = VNDetectFaceRectanglesRequest()
+    private let hands = VNDetectHumanHandPoseRequest()
+    private var detectHands = false
+    private var lastFrame = -Double.infinity
 
-    init(report: @escaping @Sendable (SIMD2<Double>?) -> Void) {
+    init(report: @escaping @Sendable (CameraTracker, SIMD2<Double>?, HandSample?, Double) -> Void) {
         self.report = report
+        super.init()
+        hands.maximumHandCount = 1
+    }
+
+    func setHandTracking(_ enabled: Bool) {
+        queue.async { self.detectHands = enabled }
     }
 
     func start() -> Bool {
@@ -129,16 +206,23 @@ private final class FaceTracker: NSObject, AVCaptureVideoDataOutputSampleBufferD
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        frame += 1
-        guard frame % 2 == 0, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        let request = VNDetectFaceRectanglesRequest()
-        try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up).perform([request])
-        guard let face = request.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }) else {
-            report(nil)
+        let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+        guard time.isFinite, time - lastFrame >= 1.0 / 16,
+              let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        lastFrame = time
+        var requests: [VNRequest] = [faces]
+        if detectHands { requests.append(hands) }
+        do {
+            try VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up).perform(requests)
+        } catch {
+            report(self, nil, nil, time)
             return
         }
-        let box = face.boundingBox   // normalised, origin bottom-left, un-mirrored camera image
-        // Un-mirrored: when you move to your right you move left in the image.
-        report(SIMD2((0.5 - Double(box.midX)) * 2, (Double(box.midY) - 0.5) * 2))
+        let center = faces.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width }).map {
+            SIMD2((0.5 - Double($0.boundingBox.midX)) * 2, (Double($0.boundingBox.midY) - 0.5) * 2)
+        }
+        let aspect = Double(CVPixelBufferGetWidth(pixels)) / Double(CVPixelBufferGetHeight(pixels))
+        let hand = detectHands ? hands.results?.first.flatMap { HandSample.read($0, aspect: aspect, time: time) } : nil
+        report(self, center, hand, time)
     }
 }

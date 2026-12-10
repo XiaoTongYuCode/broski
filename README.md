@@ -27,9 +27,28 @@ bun asc:create     # register com.joeblau.broski + App Store Connect record (joe
 
 - Pointer hover (Mac, iPad trackpad) or finger drag: Broski follows you; eyes lead, head follows, body trails.
 - Tap the head: a playful reaction. Tap elsewhere: Broski looks there. Double-tap: wink. Long-press: listen.
-- Eye button: camera eye contact. Slider button: live rig tuning.
+- The eye button toggles eye contact and hand gestures together. Slider button: live rig tuning.
 - Mac: every gesture is in the **Broski** menu with a single-key shortcut (B, D, Q, W, S, T, N, H, L, O, X, K, E, Z).
 - Debug: launch with `-BroskiGesture smile` to play a gesture on start.
+
+## Camera hand gestures
+
+Open a website or file, then turn on the eye button in the toolbar.
+Allow camera access if prompted. Hold one hand where the camera can see the
+wrist and fingertips. The status above Broski confirms detection.
+
+- Flick or sweep left for the next window, right for the previous one.
+- Keep your palm still and spread your thumb and index finger to enlarge the
+  selected window. A wide spread fills the Broski stage.
+- Pinch inward to return from full size to the normal arrangement. Lower your
+  hand briefly and pinch again to shrink below normal size.
+- Lower your hand between gestures to reset the starting finger spacing.
+
+The camera starts off. Eye contact and hand gestures share a local Vision session.
+Hand detection runs only with content windows open, processes one hand at up to
+16 frames per second, and stores no frames.
+Camera capture pauses when the scene is inactive. The trackpad, bottom controls
+and keyboard shortcuts remain available with the camera off.
 
 ## Tool calls
 
@@ -64,6 +83,30 @@ demo with [Dimension's production notes](https://dimensionstudio.co/work/mercy/)
 [the editors' interview](https://www.rogerebert.com/interviews/mercy-editors-interview).
 On Mac, use **⌘O** for files, **⌘L** for a website and **⌥⌘4** for the demo.
 
+Choose **新建展示…** in that menu to paste content, select a type and optionally name the window.
+**填入示例** fills an empty input. **体验多窗口 · 上海** opens five examples including live weather.
+Use the file picker for automatic format detection and multi-file selection.
+
+| Content | What you can do |
+| --- | --- |
+| Source, logs, text | Read highlighted code with line numbers, wrap lines and copy originals. Large or unknown sources fall back to plain text. |
+| Markdown | Read tables, links, highlighted fences, dollar-delimited KaTeX formulas and Mermaid fences. |
+| HTML, SVG | Preview standalone markup. HTML scripts are off by default. Enable only for trusted input. External assets and sibling files are restricted. Use the website viewer for hosted pages. |
+| JSON, JSONL, Notebook | Expand a tree or read notebook cell sources without executing them. |
+| CSV, TSV, PSV | Filter, sort, page and plot a numeric column. The first row supplies labels. Limits are 10,000 data rows and 200 columns. |
+| Mermaid, LaTeX | Render a diagram or a KaTeX-compatible formula. Full TeX documents are outside this viewer. |
+| Maps and tracks | Search a place or enter latitude, longitude. View GeoJSON points and outlines, basic GPX tracks and KML coordinates. GeoJSON uses longitude first. |
+| Weather | View current conditions and seven local forecast days. Refresh with the arrow. |
+| Utilities | World clocks by time zone, a visual countdown in minutes, a date picker, hex swatches and local QR generation. |
+| Calendar and contacts | Read common ICS and vCard fields without importing them. |
+
+Text file previews accept UTF-8 and BOM-marked UTF-16 up to 4 MiB. Renderers and their notices
+ship in the package's Resources/Preview directory. No CDN is needed for document rendering.
+MapKit loads maps and searches places. Unresolved place names may be sent to
+[Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api).
+Weather sends the selected coordinates to [Open-Meteo](https://open-meteo.com/en/docs).
+Neither feature requests device location. The Shanghai example uses fixed coordinates.
+
 A single preview can sit left, below or right. Open more files to arrange them around
 the face, with smaller previews behind the front pair. Select a neighbour, swipe horizontally on the bottom window counter,
 or use **⌘[** and **⌘]** to cycle. Scroll inside the selected document or website.
@@ -85,6 +128,11 @@ let windows = engine.windows
 windows.placement = .below
 let document = windows.openFile(userSelectedURL)
 let notes = windows.openMarkdown(summary, title: "Notes")
+windows.openCode("print(42)", language: "swift")
+windows.openHTML("<h1>Welcome</h1>")
+windows.openMap("Shanghai")
+windows.openWeather("31.2304,121.4737")
+windows.openContent(.table, value: "Day,Count\nMon,3\nTue,5")
 if let browser = windows.openWeb(sourceURL) {
     windows.navigate(browser, to: nextURL)
     // A mounted browser exposes its WebKit WebPage through windows.webPage(for:).
@@ -95,8 +143,7 @@ windows.move(by: 1)
 windows.close(notes)
 ```
 
-Images use a bounded preview. Video pauses when another window takes focus. UTF-8 Markdown
-supports headings, simple lists and inline formatting. PDF, Word and other supported files
+Images use a bounded preview. Audio and video pause when another window takes focus. PDF, Word and other supported files
 use system Quick Look. At most four neighbouring previews remain mounted. Returning to a
 distant web window reloads its last URL, so page history and unsubmitted form edits can be lost.
 An external gesture recognizer can call the same selection and zoom methods.

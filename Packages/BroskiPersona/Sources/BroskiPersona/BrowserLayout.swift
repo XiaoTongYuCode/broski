@@ -1,15 +1,58 @@
 import WebKit
+import Observation
+
+@MainActor final class BrowserSession {
+    let redirects = RedirectGuard()
+    lazy var page = BrowserLayout.makePage(redirects: redirects)
+}
+
+/// Each pane has its own short history. Only automatic main-frame navigations
+/// count. Explicit reloads, links and history traversal start a fresh attempt.
+@MainActor @Observable final class RedirectGuard: WebPage.NavigationDeciding {
+    private(set) var message: String?
+    @ObservationIgnored private var recent: [(url: URL, time: TimeInterval)] = []
+
+    func reset() {
+        recent.removeAll(keepingCapacity: true)
+        message = nil
+    }
+
+    func allows(_ url: URL, at time: TimeInterval) -> Bool {
+        recent.removeAll { time - $0.time > 4 }
+        if recent.filter({ $0.url == url }).count >= 5 {
+            message = "网页反复跳转，已暂停加载。可刷新重试或在默认浏览器中打开。"
+            return false
+        }
+        recent.append((url, time))
+        if recent.count > 64 { recent.removeFirst() }
+        message = nil
+        return true
+    }
+
+    func decidePolicy(for action: WebPage.NavigationAction,
+                      preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
+        guard action.target?.isMainFrame == true else { return .allow }
+        guard action.navigationType == .other, let url = action.request.url else {
+            reset()
+            return .allow
+        }
+        return allows(url, at: ProcessInfo.processInfo.systemUptime) ? .allow : .cancel
+    }
+}
 
 enum BrowserLayout {
-    @MainActor static func makePage() -> WebPage {
+    @MainActor static func makePage(redirects: RedirectGuard) -> WebPage {
         var configuration = WebPage.Configuration()
         #if os(macOS)
+        // Keep WebKit's native platform string and identify Broski. Baidu sends
+        // an HTTP downgrade script to desktop WebKit without the Safari token.
+        configuration.applicationNameForUserAgent = "Broski/1.0 Safari/605.1.15"
         let controller = WKUserContentController()
         controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
                                               forMainFrameOnly: true, in: .defaultClient))
         configuration.userContentController = controller
         #endif
-        return WebPage(configuration: configuration)
+        return WebPage(configuration: configuration, navigationDecider: redirects)
     }
 
     // Measure at the site's own zoom after resizing settles. Never clip overflow:
