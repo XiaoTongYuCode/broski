@@ -48,6 +48,7 @@ enum BrowserLayout {
         // an HTTP downgrade script to desktop WebKit without the Safari token.
         configuration.applicationNameForUserAgent = "Broski/1.0 Safari/605.1.15"
         let controller = WKUserContentController()
+        PaneChrome.installScrollbars(in: controller)
         controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd,
                                               forMainFrameOnly: true, in: .defaultClient))
         configuration.userContentController = controller

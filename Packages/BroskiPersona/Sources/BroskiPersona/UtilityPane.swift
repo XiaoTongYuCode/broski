@@ -10,8 +10,6 @@ struct UtilityPane: View {
     private var tokens: [String] { value.split { ",， \n\t".contains($0) }.map(String.init) }
     var body: some View {
         VStack(spacing: 12) {
-            Label(item.title, systemImage: kind.icon).font(.headline).lineLimit(1)
-            Divider()
             switch kind {
             case .calendar:
                 DatePicker("日期", selection: $item.calendarDate, displayedComponents: .date).datePickerStyle(
@@ -23,7 +21,7 @@ struct UtilityPane: View {
             case .color:
                 ScrollView {
                     ForEach(Array(tokens.prefix(100).enumerated()), id: \.offset) { _, token in swatch(token) }
-                }.textSelection(.enabled)
+                }.textSelection(.enabled).lightScrollers()
             case .qr:
                 Group {
                     if let qr {
@@ -41,7 +39,9 @@ struct UtilityPane: View {
                 Text(value).lineLimit(2).textSelection(.enabled)
             default: EmptyView()
             }
-        }.padding(20)
+        }.padding(20).padding(.top, PaneChrome.height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) { PaneBar { PaneTitle(title: item.title, icon: kind.icon) } }
     }
     static func makeQR(_ text: String) -> CGImage? {
         guard !text.isEmpty, text.utf8.count <= 2300 else { return nil }
@@ -94,7 +94,7 @@ struct UtilityPane: View {
                     }
                 }
             }
-        }
+        }.lightScrollers()
     }
     @ViewBuilder private var timer: some View {
         if let minutes = Double(value), minutes > 0, minutes <= 525600 {

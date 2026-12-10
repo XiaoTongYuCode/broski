@@ -149,30 +149,7 @@ struct PlacePane: View {
     @State private var error: String?
     @State private var retry = 0
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Label(item.title, systemImage: kind.icon).lineLimit(1)
-                Spacer()
-                if matches.count > 1 {
-                    Menu("切换地点") {
-                        ForEach(matches, id: \.self) { p in
-                            Button(p.name + " · " + p.label) { item.place = p }
-                        }
-                    }.fixedSize()
-                }
-                if let p = item.place {
-                    Link(
-                        "打开地图",
-                        destination: URL(
-                            string: "https://maps.apple.com/?ll=\(p.lat),\(p.lon)&q=\(p.lat),\(p.lon)")!)
-                }
-                Button {
-                    retry += 1
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }.help("刷新")
-            }.padding(12)
-            Divider()
+        Group {
             if let error {
                 ContentUnavailableView("暂时无法展示", systemImage: kind.icon, description: Text(error))
             } else if let geo {
@@ -182,25 +159,52 @@ struct PlacePane: View {
                     WeatherPane(item: item, point: p, retry: retry).id(p)
                 } else {
                     MapCanvas(geo: Geography(pins: [p])).id(p).id(retry)
-                    Text([p.name, p.label].filter { !$0.isEmpty }.joined(separator: " · ")).textSelection(.enabled)
-                        .padding(8)
+                        .overlay(alignment: .bottom) {
+                            Text([p.name, p.label].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.caption.monospacedDigit()).lineLimit(1).textSelection(.enabled)
+                                .panePill().padding(.horizontal, 65).padding(.bottom, 12)
+                        }
                 }
             } else {
                 ProgressView().frame(maxHeight: .infinity)
             }
-        }.task(id: retry) {
-            error = nil
-            do {
-                if kind == .geo {
-                    geo = try await Task.detached { [query] in try Geography.read(query) }.value
-                } else if matches.isEmpty {
-                    let found = try await Places.search(query)
-                    try Task.checkCancellation()
-                    item.matches = found
-                    if item.place == nil { item.place = found.first }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                PaneBar {
+                    PaneTitle(title: item.title, icon: kind.icon)
+                    if matches.count > 1 {
+                        Menu("切换地点") {
+                            ForEach(matches, id: \.self) { p in
+                                Button(p.name + " · " + p.label) { item.place = p }
+                            }
+                        }.menuStyle(.borderlessButton).fixedSize().panePill()
+                    }
+                    if let p = item.place {
+                        Link(
+                            destination: URL(
+                                string: "https://maps.apple.com/?ll=\(p.lat),\(p.lon)&q=\(p.lat),\(p.lon)")!
+                        ) { Image(systemName: "arrow.up.right.square").panePill() }.help("打开地图")
+                            .accessibilityLabel("打开地图")
+                    }
+                    Button {
+                        retry += 1
+                    } label: {
+                        Image(systemName: "arrow.clockwise").panePill()
+                    }.help("刷新")
                 }
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-        }
+            }.task(id: retry) {
+                error = nil
+                do {
+                    if kind == .geo {
+                        geo = try await Task.detached { [query] in try Geography.read(query) }.value
+                    } else if matches.isEmpty {
+                        let found = try await Places.search(query)
+                        try Task.checkCancellation()
+                        item.matches = found
+                        if item.place == nil { item.place = found.first }
+                    }
+                } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            }
     }
 }
 
@@ -209,7 +213,8 @@ private struct MapCanvas: View {
 
     private var initialPosition: MapCameraPosition {
         guard geo.paths.isEmpty, geo.pins.count == 1, let pin = geo.pins.first else { return .automatic }
-        return .region(MKCoordinateRegion(center: pin.coordinate, latitudinalMeters: 2400, longitudinalMeters: 2400))
+        return .region(
+            MKCoordinateRegion(center: pin.coordinate, latitudinalMeters: 2400, longitudinalMeters: 2400))
     }
 
     var body: some View {

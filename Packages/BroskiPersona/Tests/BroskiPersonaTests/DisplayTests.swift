@@ -28,6 +28,39 @@ struct DisplayTests {
         #expect(UtilityPane.makeQR(String(repeating: "x", count: 2500)) == nil)
     }
 
+    #if os(macOS)
+    @Test func scrollingStaysLocalAndClearsItsIndicator() async throws {
+        let config = WKWebViewConfiguration()
+        PaneChrome.installScrollbars(in: config.userContentController)
+        let views = (0..<2).map { _ in
+            WKWebView(frame: CGRect(x: 0, y: 0, width: 640, height: 360), configuration: config)
+        }
+        let html = try PreviewDocument.render(.text, String(repeating: "Line\n", count: 200), "", false)
+        for view in views { view.loadHTMLString(html, baseURL: nil) }
+        for view in views {
+            for _ in 0..<60 {
+                if (try? await view.evaluateJavaScript("document.querySelector('main')?.scrollHeight > 360")) as? Bool == true { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let inset = try await view.evaluateJavaScript("document.querySelector('main').getBoundingClientRect().top") as? Double
+            #expect(inset == Double(PaneChrome.height))
+        }
+        _ = try await views[0].evaluateJavaScript("window.scrollTo(0,180)")
+        let check = "document.documentElement.hasAttribute('data-broski-scrolling')"
+        var appeared = false
+        for _ in 0..<30 {
+            if try await views[0].evaluateJavaScript(check) as? Bool == true { appeared = true; break }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(appeared)
+        let other = try await views[1].evaluateJavaScript("scrollY === 0 && !" + check) as? Bool
+        #expect(other == true)
+        try await Task.sleep(for: .milliseconds(1100))
+        let settled = try await views[0].evaluateJavaScript("scrollY > 0 && !" + check) as? Bool
+        #expect(settled == true)
+    }
+    #endif
+
     @Test func isolatedHTML() async throws {
         for enabled in [false, true] {
             let config = WKWebViewConfiguration()

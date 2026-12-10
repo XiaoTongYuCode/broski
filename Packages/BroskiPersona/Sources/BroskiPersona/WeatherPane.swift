@@ -79,8 +79,8 @@ struct WeatherPane: View {
                     ProgressView("正在获取天气")
                 }
                 Link("天气数据 · Open-Meteo", destination: URL(string: "https://open-meteo.com/")!).font(.caption)
-            }.frame(maxWidth: 720).padding(20).frame(maxWidth: .infinity)
-        }.task(id: retry) {
+            }.frame(maxWidth: 720).padding(20).padding(.top, PaneChrome.height - 8).frame(maxWidth: .infinity)
+        }.lightScrollers(top: PaneChrome.height).task(id: retry) {
             error = nil
             if retry == 0, forecast != nil, let fetched = item.lastForecast?.fetched,
                 fetched.timeIntervalSinceNow > -600

@@ -131,68 +131,83 @@ private struct BrowserPane: View {
     @FocusState private var editing: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    if let entry = page.backForwardList.backList.last { failure = nil; page.load(entry) }
-                } label: { Image(systemName: "chevron.left") }
+        WebView(page)
+            .backgroundExtensionEffect()
+            .safeAreaInset(edge: .top, spacing: 0) {
+                PaneBar {
+                    Button {
+                        if let entry = page.backForwardList.backList.last { failure = nil; page.load(entry) }
+                    } label: {
+                        Image(systemName: "chevron.left").panePill()
+                    }
                     .disabled(page.backForwardList.backList.isEmpty).help("Back")
-                Button {
-                    if let entry = page.backForwardList.forwardList.first { failure = nil; page.load(entry) }
-                } label: { Image(systemName: "chevron.right") }
+                    Button {
+                        if let entry = page.backForwardList.forwardList.first { failure = nil; page.load(entry) }
+                    } label: {
+                        Image(systemName: "chevron.right").panePill()
+                    }
                     .disabled(page.backForwardList.forwardList.isEmpty).help("Forward")
-                TextField("Website address", text: $address)
-                    .textFieldStyle(.roundedBorder).focused($editing)
-                    .onSubmit {
-                        guard let url = ToolWindows.webURL(address) else {
-                            failure = "Enter an HTTP or HTTPS address."
-                            return
+                    TextField("Website address", text: $address)
+                        .textFieldStyle(.plain).focused($editing).padding(.horizontal, 4).panePill()
+                        .onSubmit {
+                            guard let url = ToolWindows.webURL(address) else {
+                                failure = "Enter an HTTP or HTTPS address."
+                                return
+                            }
+                            editing = false
+                            session.redirects.reset()
+                            failure = nil
+                            page.load(url)
                         }
-                        editing = false
+                    Button {
                         session.redirects.reset()
                         failure = nil
-                        page.load(url)
+                        if page.url == nil { page.load(item.lastURL ?? initial) } else { page.reload() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise").panePill()
+                    }.help("Reload")
+                    Link(destination: page.url ?? initial) {
+                        Image(systemName: "arrow.up.right.square").panePill()
                     }
-                Button {
-                    session.redirects.reset()
-                    failure = nil
-                    if page.url == nil { page.load(item.lastURL ?? initial) }
-                    else { page.reload() }
-                } label: { Image(systemName: "arrow.clockwise") }.help("Reload")
-                Link(destination: page.url ?? initial) { Image(systemName: "arrow.up.right.square") }
                     .help("Open in default browser")
-            }
-            .buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 6)
-            WebView(page)
-                .overlay(alignment: .top) {
-                    if page.isLoading { ProgressView(value: page.estimatedProgress).progressViewStyle(.linear) }
-                    if let message = session.redirects.message ?? failure {
-                        Text(message).font(.callout).padding(10).background(.regularMaterial)
-                    }
                 }
-        }
-        .onChange(of: page.isLoading) { _, loading in if loading { failure = nil } }
-        .onChange(of: page.url) { _, url in
-            guard let url else { return }
-            item.lastURL = url
-            if !editing { address = url.absoluteString }
-        }
-        .onChange(of: page.title) { _, title in if !title.isEmpty { item.title = title } }
-        .task {
-            let url = item.lastURL ?? initial
-            address = url.absoluteString
-            item.browser = page
-            if page.url == nil { page.load(url) }
-            do {
-                for try await _ in page.navigations { failure = nil }
-            } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
             }
-        }
-        .onDisappear {
-            if item.browser === page { item.browser = nil }
-            page.stopLoading()
-        }
+            .overlay(alignment: .top) {
+                VStack(spacing: 4) {
+                    if page.isLoading {
+                        GeometryReader { g in
+                            Capsule().fill(Color.accentColor).frame(
+                                width: g.size.width * page.estimatedProgress, height: 2)
+                        }.frame(height: 2).accessibilityLabel("Loading")
+                    }
+                    if let message = session.redirects.message ?? failure {
+                        Text(message).font(.callout).padding(10).background(
+                            .regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                }.padding(.top, PaneChrome.height)
+            }
+            .onChange(of: page.isLoading) { _, loading in if loading { failure = nil } }
+            .onChange(of: page.url) { _, url in
+                guard let url else { return }
+                item.lastURL = url
+                if !editing { address = url.absoluteString }
+            }
+            .onChange(of: page.title) { _, title in if !title.isEmpty { item.title = title } }
+            .task {
+                let url = item.lastURL ?? initial
+                address = url.absoluteString
+                item.browser = page
+                if page.url == nil { page.load(url) }
+                do {
+                    for try await _ in page.navigations { failure = nil }
+                } catch {
+                    if !Task.isCancelled { failure = error.localizedDescription }
+                }
+            }
+            .onDisappear {
+                if item.browser === page { item.browser = nil }
+                page.stopLoading()
+            }
     }
 }
 

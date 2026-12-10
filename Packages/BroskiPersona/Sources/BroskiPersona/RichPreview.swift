@@ -14,21 +14,46 @@ struct RichPreview: View {
     private static func configuration() -> WebPage.Configuration {
         var c = WebPage.Configuration()
         c.websiteDataStore = .nonPersistent()
+        let controller = WKUserContentController()
+        PaneChrome.installScrollbars(in: controller)
+        c.userContentController = controller
         return c
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: kind.icon).foregroundStyle(.secondary)
-                Text(title).font(.callout.weight(.medium)).lineLimit(1)
-                Spacer()
+        Group {
+            if let failure {
+                ContentUnavailableView("无法预览", systemImage: "doc", description: Text(failure))
+            } else if let page {
+                WebView(page)
+                    .backgroundExtensionEffect()
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        Color.clear.frame(height: kind == .html && !source ? PaneChrome.height : 0)
+                            .allowsHitTesting(false)
+                    }
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            PaneBar {
+                PaneTitle(title: title, icon: kind.icon)
                 if kind == .html && !source {
-                    Toggle("运行脚本", isOn: $scripts).toggleStyle(.button)
-                        .help("仅对可信 HTML 开启。脚本在隔离框架中运行，外部资源仍受限制。")
+                    Button {
+                        scripts.toggle()
+                    } label: {
+                        Label(scripts ? "停用脚本" : "运行脚本", systemImage: scripts ? "stop.fill" : "play")
+                            .foregroundStyle(scripts ? Color.accentColor : .primary).panePill()
+                    }
+                    .help("仅对可信 HTML 开启。脚本在隔离框架中运行，外部资源仍受限制。")
                 }
                 if kind != .text && kind != .code {
-                    Button(source ? "预览" : "源码") { source.toggle() }
+                    Button {
+                        source.toggle()
+                    } label: {
+                        Text(source ? "预览" : "源码").panePill()
+                    }
                 }
                 Button {
                     #if os(macOS)
@@ -38,16 +63,8 @@ struct RichPreview: View {
                         UIPasteboard.general.string = text
                     #endif
                 } label: {
-                    Image(systemName: "doc.on.doc")
+                    Image(systemName: "doc.on.doc").panePill()
                 }.help("复制原文")
-            }.controlSize(.small).padding(.horizontal, 14).frame(height: 42)
-            Divider()
-            if let failure {
-                ContentUnavailableView("无法预览", systemImage: "doc", description: Text(failure))
-            } else if let page {
-                WebView(page)
-            } else {
-                ProgressView()
             }
         }
         .task(id: [source, scripts]) {
@@ -144,7 +161,7 @@ enum PreviewDocument {
             <!doctype html><html><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; frame-src 'self' about:; base-uri 'none'; form-action 'none'">
-            <style>\(css)</style></head><body><main></main><script>const payload="\(payload)"</script>\(js)</body></html>
+            <style>\(css) body:has(main:not(.frame)){padding-top:\(Int(PaneChrome.height))px;scroll-padding-top:\(Int(PaneChrome.height))px} html{scroll-padding-top:\(Int(PaneChrome.height))px} iframe{display:block}</style></head><body><main></main><script>const payload="\(payload)"</script>\(js)</body></html>
             """
     }
 }
