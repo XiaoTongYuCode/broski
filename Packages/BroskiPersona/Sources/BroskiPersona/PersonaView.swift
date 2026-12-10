@@ -28,10 +28,22 @@ public struct PersonaView: View {
 
     public var body: some View {
         GeometryReader { geo in
-            let layout = PersonaLayout(size: geo.size, verticalBias: verticalBias)
             MetalPersona(engine: engine, dark: colorScheme == .dark, verticalBias: verticalBias)
+                .overlay {
+                    ToolOverlay(engine: engine, layout: PersonaLayout(size: geo.size, verticalBias: verticalBias))
+                        .allowsHitTesting(false)
+                }
+                .task(id: geo.size) {
+                    // Coalesce expensive repacking during continuous window drags.
+                    if engine.tools.displayed.count > 16 {
+                        do { try await Task.sleep(for: .milliseconds(80)) }
+                        catch { return }
+                    }
+                    engine.tools.resize(to: ToolArea(PersonaLayout(size: geo.size)))
+                }
+                .clipped()
                 .contentShape(Rectangle())
-                .modifier(PersonaInteractions(engine: engine, layout: layout, enabled: interactive))
+                .modifier(PersonaInteractions(engine: engine, size: geo.size, verticalBias: verticalBias, enabled: interactive))
         }
         .background(colorScheme == .dark ? Color.black : Color.white)
         .onAppear { engine.calm = reduceMotion }
@@ -45,13 +57,19 @@ public struct PersonaView: View {
                 Button(g.title) { engine.perform(g) }
             }
         }
+        .overlay { ToolWindowStage(windows: engine.windows, verticalBias: verticalBias) }
     }
 }
 
 private struct PersonaInteractions: ViewModifier {
     let engine: PersonaEngine
-    let layout: PersonaLayout
+    let size: CGSize
+    let verticalBias: Double
     let enabled: Bool
+
+    private var layout: PersonaLayout {
+        PersonaLayout(size: size, verticalBias: verticalBias, arrival: engine.pose.arrival)
+    }
 
     func body(content: Content) -> some View {
         if enabled {
@@ -115,6 +133,7 @@ private struct MetalPersona: Representable {
         let view = MTKView(frame: .zero, device: MTLCreateSystemDefaultDevice())
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
+        view.framebufferOnly = false  // The entrance blur writes to the drawable.
         view.sampleCount = PersonaRenderer.sampleCount
         view.preferredFramesPerSecond = 120
         view.clearColor = dark ? MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)

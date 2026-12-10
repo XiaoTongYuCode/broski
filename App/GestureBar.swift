@@ -9,6 +9,8 @@ struct GestureBar: View {
         ScrollView(.horizontal) {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
+                    ToolDemoButtons(engine: engine)
+                        .buttonStyle(.glass)
                     ForEach(PersonaGesture.allCases) { gesture in
                         Button {
                             engine.perform(gesture)

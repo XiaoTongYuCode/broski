@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Observation
 import simd
 
@@ -10,15 +11,17 @@ public struct PersonaTuning: Equatable, Sendable {
     public var glow: Double = 0.75
     public var glowWidth: Double = 0.5
     public var shading: Double = 0
-    public var perspective: Double = 1500
+    public var perspective: Double = 2800
     public var headSize: Double = 1
+    public var minimumToolStay: Double = 1
+    public var toolStyle: ToolIconStyle = .circle
 
     public init() {}
 }
 
 /// Where Broski is looking, and why.
 public enum AttentionSource: String, Sendable {
-    case idle, pointer, face, joystick
+    case idle, pointer, face, joystick, tool
 }
 
 /// Drives Broski: idle life, attention, gesture clips, smoothing. One instance per persona view.
@@ -28,7 +31,11 @@ public enum AttentionSource: String, Sendable {
 @Observable
 public final class PersonaEngine {
     public var tuning = PersonaTuning()
-    public private(set) var attention: AttentionSource = .idle
+    public var toolAppearance: [String: ToolAppearance] = [:]
+    let tools = ToolCalls()
+    public let windows = ToolWindows()
+    private var tracking: AttentionSource = .idle
+    public var attention: AttentionSource { tools.focus == nil && windows.look == nil ? tracking : .tool }
     public private(set) var isAsleep = false
     /// Reduce idle motion (respect Reduce Motion).
     public var calm = false
@@ -38,7 +45,7 @@ public final class PersonaEngine {
     @ObservationIgnored private var time = 0.0
     @ObservationIgnored private var target: SIMD2<Double>?
     @ObservationIgnored private var targetSetAt = 0.0
-    @ObservationIgnored private var nextBlink = 1.5
+    @ObservationIgnored private var nextBlink = 1.08
     @ObservationIgnored private var nextSaccade = 0.8
     @ObservationIgnored private var saccade = SIMD2<Double>.zero
     @ObservationIgnored private var springs = Springs()
@@ -48,6 +55,17 @@ public final class PersonaEngine {
     public init() {}
 
     // MARK: Public control
+
+    /// Supply a symbol or asset image. Each invocation gets its own completion handle.
+    public func beginTool(_ name: String, icon: Image) -> UUID {
+        if isAsleep { wake() }
+        return tools.begin(name: name, icon: icon, time: time, minimumStay: tuning.minimumToolStay, calm: calm)
+    }
+
+    /// Call on success, failure or cancellation. Fast calls still get their full stay.
+    public func endTool(_ id: UUID) {
+        tools.end(id, time: time)
+    }
 
     public func perform(_ gesture: PersonaGesture) {
         if gesture == .sleep {
@@ -63,17 +81,17 @@ public final class PersonaEngine {
     /// Look at a point. `point` is -1…1 on both axes relative to the head, +y up. Pass nil to let go.
     public func attend(to point: SIMD2<Double>?, source: AttentionSource) {
         if let point {
-            // Something new grabbed attention: a sleeping Broski wakes up.
+            // A deliberate interaction wakes a sleeping Broski.
             if isAsleep, source != .face { wake() }
-            if attention == .idle || attention == .face, source != attention, source != .face {
+            if tools.focus == nil, tracking == .idle || tracking == .face, source != tracking, source != .face {
                 clips.append((.blink, time))
             }
             target = simd_clamp(point, SIMD2(-1.2, -1.2), SIMD2(1.2, 1.2))
             targetSetAt = time
-            attention = source
-        } else if source == attention {
+            tracking = source
+        } else if source == tracking {
             target = nil
-            attention = .idle
+            tracking = .idle
         }
     }
 
@@ -87,6 +105,9 @@ public final class PersonaEngine {
         var breath = 0.0
         var bodyShift = 0.0
         var time = 0.0
+        var arrival = 0.0
+        var visibility = 0.0
+        var defocus = 0.0
     }
 
     func step(_ rawDt: Double) {
@@ -96,9 +117,10 @@ public final class PersonaEngine {
         let motion = calm ? 0.35 : 1.0
 
         // Attention gives up after a while without updates (pointer left, face lost).
-        if attention == .pointer || attention == .face, time - targetSetAt > 2.5 {
+        let expires = tracking == .face || (tracking == .pointer && tools.focus == nil)
+        if expires, time - targetSetAt > 2.5 {
             target = nil
-            attention = .idle
+            tracking = .idle
         }
 
         // Idle wander: slow, layered sines read as "alive" without looking mechanical.
@@ -122,6 +144,11 @@ public final class PersonaEngine {
         if isAsleep { d.add(PersonaGesture.sleep.delta(at: time - sleepStart)) }
         if let l = d.look { look = simd_mix(look, l, SIMD2(repeating: d.lookWeight)) }
 
+        let wasWatchingTool = tools.focus != nil
+        let toolLook = tools.step(time: time, calm: calm) ?? windows.look
+        if let toolLook, !isAsleep { look = toolLook }
+        if wasWatchingTool, tools.focus == nil, tracking == .pointer { targetSetAt = time }
+
         // Idle blinking and tiny eye darts.
         if !isAsleep, time >= nextBlink {
             clips.append((Double.random(in: 0...1) < 0.15 ? .doubleBlink : .blink, time))
@@ -132,11 +159,10 @@ public final class PersonaEngine {
             nextSaccade = time + Double.random(in: 0.6...2.4)
         }
 
-        // Targets.
-        let headYaw = look.x * 34 * deg + d.yaw
-        let headPitch = look.y * 20 * deg + d.pitch
-        let headRoll = -look.x * 4 * deg + d.roll + sin(time * 0.5) * 1.2 * deg * motion
-        let eye = simd_clamp(look * 0.9 + (target == nil ? saccade : saccade * 0.3), SIMD2(-1, -1), SIMD2(1, 1))
+        let headYaw = look.x * 23 * deg + d.yaw
+        let headPitch = look.y * 15 * deg + d.pitch
+        let headRoll = -look.x * 5 * deg + d.roll + sin(time * 0.5) * 1.2 * deg * motion
+        let eye = simd_clamp(look * 0.9 + (target == nil && toolLook == nil ? saccade : saccade * 0.3), SIMD2(-1, -1), SIMD2(1, 1))
         let breath = sin(time * 2 * .pi / 4.2) * motion
 
         let s = springs
@@ -158,6 +184,20 @@ public final class PersonaEngine {
         p.glow = s.glow.step(clamp(tuning.glow + d.glow, 0, 1.6), dt, 8)
         p.glowWidth = tuning.glowWidth
         p.breath = breath
+
+        // The eyes open before the head finishes turning toward its live target.
+        // Apply the entrance over the springs so ongoing gestures blend through.
+        let arrival = calm ? 1 : 1 - pow(max(0, 1 - time / 1.06), 2.35)
+        let turn = calm ? 1 : easeInOut((time - 0.18) / 0.58)
+        let eyesOpen = calm ? 1 : easeInOut((time - 0.29) / 0.20)
+        p.arrival = arrival
+        p.visibility = calm ? 1 : easeInOut(time / 0.35)
+        p.defocus = calm ? 0 : 1 - easeInOut(time / 0.43)
+        p.yaw = p.yaw * turn - 21 * deg * (1 - turn)
+        p.pitch = p.pitch * turn - 12 * deg * (1 - turn)
+        p.roll += 6 * deg * (1 - turn)
+        p.blinkL = 1 - (1 - p.blinkL) * eyesOpen
+        p.blinkR = 1 - (1 - p.blinkR) * eyesOpen
         p.time = time
         pose = p
     }

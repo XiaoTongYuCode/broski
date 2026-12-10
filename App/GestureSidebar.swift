@@ -15,6 +15,10 @@ struct GestureSidebar: View {
 
     var body: some View {
         List {
+            Section("Tools") {
+                ToolDemoButtons(engine: engine)
+                    .buttonStyle(.plain)
+            }
             ForEach(groups, id: \.0) { title, gestures in
                 Section(title) {
                     ForEach(gestures) { gesture in

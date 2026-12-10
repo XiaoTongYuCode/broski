@@ -12,5 +12,6 @@ let package = Package(
             name: "BroskiPersona",
             resources: [.copy("Resources/Head.usdz")]
         ),
+        .testTarget(name: "BroskiPersonaTests", dependencies: ["BroskiPersona"]),
     ]
 )

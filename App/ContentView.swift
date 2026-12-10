@@ -1,9 +1,14 @@
 import BroskiPersona
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     let engine: PersonaEngine
     let voice: VoiceAttention
+    @State private var choosingFiles = false
+    @State private var enteringURL = false
+    @State private var address = ""
+    @State private var fileError: String?
     @State private var face: FaceAttention
     #if os(macOS)
     @State private var showTuning = true
@@ -45,6 +50,10 @@ struct ContentView: View {
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .navigationTitle("")
+        .focusedSceneValue(\.windowActions, WindowActions(
+            files: { choosingFiles = true },
+            website: { address = ""; enteringURL = true },
+            references: showReferences))
         .preferredColorScheme(preferredScheme)
         .task { await playLaunchGesture() }
         #else
@@ -70,7 +79,22 @@ struct ContentView: View {
 
     private var stage: some View {
         PersonaView(engine: engine, verticalBias: 0.01)
-            .ignoresSafeArea()
+            .ignoresSafeArea(.container, edges: .vertical)
+            .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
+                do {
+                    for url in try result.get() { engine.windows.openFile(url) }
+                } catch { fileError = error.localizedDescription }
+            }
+            .alert("Open website", isPresented: $enteringURL) {
+                TextField("https://", text: $address)
+                Button("Open") {
+                    if let url = ToolWindows.webURL(address) { engine.windows.openWeb(url) }
+                }.disabled(ToolWindows.webURL(address) == nil)
+                Button("Cancel", role: .cancel) {}
+            }
+            .alert("Cannot open file", isPresented: Binding(get: { fileError != nil }, set: { if !$0 { fileError = nil } })) {
+                Button("OK") { fileError = nil }
+            } message: { Text(fileError ?? "") }
             .overlay(alignment: .top) {
                 StatusPill(engine: engine, face: face, voice: voice)
                     .padding(.top, 8)
@@ -80,10 +104,19 @@ struct ContentView: View {
     /// Debug hook: `-BroskiGesture smile` on launch plays a gesture after a beat (handy for previews
     /// and screenshots).
     private func playLaunchGesture() async {
-        guard let name = UserDefaults.standard.string(forKey: "BroskiGesture"),
-              let gesture = PersonaGesture(rawValue: name) else { return }
-        try? await Task.sleep(for: .seconds(1.5))
-        engine.perform(gesture)
+        guard let name = UserDefaults.standard.string(forKey: "BroskiGesture") else { return }
+        do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+        #if DEBUG
+        if name == "stress" {
+            await ToolDemo.stress(on: engine)
+            return
+        }
+        #endif
+        if let demo = ToolDemo(rawValue: name) {
+            demo.run(on: engine)
+        } else if let gesture = PersonaGesture(rawValue: name) {
+            engine.perform(gesture)
+        }
     }
 
     private var preferredScheme: ColorScheme? {
@@ -102,6 +135,7 @@ struct ContentView: View {
             appearanceButton
             eyeContactButton
             listeningButton
+            windowMenu
         }
         ToolbarItem(placement: .primaryAction) { tuneButton }
         #else
@@ -109,9 +143,47 @@ struct ContentView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             eyeContactButton
             listeningButton
+            windowMenu
             tuneButton
         }
         #endif
+    }
+
+    private var windowMenu: some View {
+        Menu {
+            Button { choosingFiles = true } label: { Label("Open files…", systemImage: "folder") }
+            Button { address = ""; enteringURL = true } label: { Label("Open website…", systemImage: "globe") }
+            Button { showReferences() } label: { Label("Mercy references", systemImage: "film.stack") }
+            Divider()
+            Picker("Window position", selection: Bindable(engine.windows).placement) {
+                ForEach(WindowPlacement.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            if engine.windows.count > 0 {
+                Divider()
+                Button("Previous window") { engine.windows.move(by: -1) }
+                Button("Next window") { engine.windows.move(by: 1) }
+                Button("Restore size") { engine.windows.setZoom(1) }
+                Button("Close all windows") { engine.windows.closeAll() }
+            }
+        } label: { Label("Content windows", systemImage: "rectangle.stack.badge.plus") }
+        .help("Open files, websites and reference windows")
+    }
+
+    private func showReferences() {
+        let windows = engine.windows
+        windows.openWeb(URL(string: "https://dimensionstudio.co/work/mercy/")!)
+        let notes = windows.openMarkdown("""
+        # Mercy
+        2026  ·  Directed by Timur Bekmambetov
+
+        ## Motion design
+        Dimension used camera movement to guide attention between the judge, the evidence and the courtroom.
+
+        ## Editing
+        Austin Keeling and Lam T. Nguyen describe how they kept simultaneous feeds consistent as the focus moved between screens.
+        """, title: "Mercy · Production notes")
+        windows.openWeb(URL(string: "https://www.rogerebert.com/interviews/mercy-editors-interview")!)
+        windows.select(notes)
     }
 
     private var appearanceButton: some View {

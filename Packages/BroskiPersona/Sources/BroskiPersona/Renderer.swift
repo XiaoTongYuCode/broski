@@ -1,5 +1,6 @@
 import Metal
 import MetalKit
+import MetalPerformanceShaders
 import ModelIO
 import QuartzCore
 import simd
@@ -13,6 +14,7 @@ struct PersonaUniforms {
     var gaze = SIMD4<Float>.zero
     var body = SIMD4<Float>.zero
     var canvas = SIMD4<Float>.zero
+    var visibility: Float = 1
 }
 
 /// Where the persona sits inside a canvas. Shared by the renderer (pixels) and the view (points)
@@ -25,10 +27,12 @@ struct PersonaLayout {
     static let headY = -0.19
     static let headHeight = 0.42
 
-    init(size: CGSize, verticalBias: Double = 0) {
+    init(size: CGSize, verticalBias: Double = 0, arrival: Double = 1) {
         let w = Double(size.width), h = Double(size.height)
-        unit = max(1, min(h * 0.68, w * 1.15))
+        let fullSize = max(1, min(h * 0.68, w * 0.98))
+        unit = fullSize * (0.52 + 0.48 * arrival)
         center = SIMD2(w / 2, h * (0.5 + verticalBias))
+            + SIMD2(-0.065, 0.61) * fullSize * (1 - arrival)
     }
 
     var headCenter: SIMD2<Double> { center + SIMD2(0, Self.headY * unit) }
@@ -60,7 +64,9 @@ final class PersonaRenderer: NSObject, MTKViewDelegate {
     private let bodyDepth: MTLDepthStencilState
     private let mesh: MTKMesh
     private var dark = Spring(0)
-    private var lastTime = CACurrentMediaTime()
+    private var lastTime: CFTimeInterval?
+    private var blurSource: MTLTexture?
+    private let inFlight = DispatchSemaphore(value: 2)
 
     static let sampleCount = 4
 
@@ -123,19 +129,44 @@ final class PersonaRenderer: NSObject, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         let now = CACurrentMediaTime()
-        let dt = now - lastTime
+        let dt = now - (lastTime ?? now)
+        if lastTime == nil { dark = Spring(darkTarget) }
         lastTime = now
         engine.step(dt)
         let darkness = dark.step(darkTarget, min(dt, 0.05), 9)
+
+        // Keep animation time moving when the GPU falls behind. Skip a draw
+        // instead of blocking the main thread waiting for another drawable.
+        let fps = engine.tools.displayed.count > 16 || engine.calm ? 60 : 120
+        if view.preferredFramesPerSecond != fps { view.preferredFramesPerSecond = fps }
+        guard inFlight.wait(timeout: .now()) == .success else { return }
+        var submitted = false
+        defer { if !submitted { inFlight.signal() } }
 
         let bg = 1 - darkness
         view.clearColor = MTLClearColor(red: bg, green: bg, blue: bg, alpha: 1)
 
         guard let pass = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
-              let commands = queue.makeCommandBuffer(),
-              let encoder = commands.makeRenderCommandEncoder(descriptor: pass)
+              let commands = queue.makeCommandBuffer()
         else { return }
+
+        // Resolve MSAA offscreen only while the waking figure is coming into focus.
+        let sigma = Float(engine.pose.defocus * min(view.drawableSize.width, view.drawableSize.height) * 0.021)
+        let target = drawable.texture
+        if sigma > 0.45 {
+            if blurSource?.width != target.width || blurSource?.height != target.height {
+                let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                    pixelFormat: target.pixelFormat, width: target.width, height: target.height, mipmapped: false)
+                descriptor.storageMode = .private
+                descriptor.usage = [.renderTarget, .shaderRead]
+                blurSource = device.makeTexture(descriptor: descriptor)
+            }
+            if let blurSource { pass.colorAttachments[0].resolveTexture = blurSource }
+        } else {
+            blurSource = nil
+        }
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
 
         var uniforms = makeUniforms(size: view.drawableSize, darkness: darkness)
         var camera = SIMD3<Float>(0, 0, cameraDistance)
@@ -161,7 +192,14 @@ final class PersonaRenderer: NSObject, MTKViewDelegate {
                                           indexBufferOffset: sub.indexBuffer.offset)
         }
         encoder.endEncoding()
+        if let blurSource {
+            let blur = MPSImageGaussianBlur(device: device, sigma: sigma)
+            blur.edgeMode = .clamp
+            blur.encode(commandBuffer: commands, sourceTexture: blurSource, destinationTexture: target)
+        }
         commands.present(drawable)
+        commands.addCompletedHandler { [inFlight] _ in inFlight.signal() }
+        submitted = true
         commands.commit()
     }
 
@@ -170,7 +208,7 @@ final class PersonaRenderer: NSObject, MTKViewDelegate {
     private func makeUniforms(size: CGSize, darkness: Double) -> PersonaUniforms {
         let pose = engine.pose
         let tuning = engine.tuning
-        let layout = PersonaLayout(size: size, verticalBias: verticalBias)
+        let layout = PersonaLayout(size: size, verticalBias: verticalBias, arrival: pose.arrival)
         let w = Double(size.width), h = Double(max(size.height, 1))
 
         // Camera: the head always projects to the same size; "perspective" only changes distortion.
@@ -201,6 +239,7 @@ final class PersonaRenderer: NSObject, MTKViewDelegate {
         var u = PersonaUniforms()
         u.viewProjection = viewProjection
         u.model = model
+        u.visibility = Float(pose.visibility)
         u.eyes = SIMD4(Float(pose.blinkL), Float(pose.blinkR), Float(pose.smile), Float(pose.glow))
         u.look = SIMD4(Float(pose.glowWidth), Float(tuning.shading), Float(darkness), Float(pose.eyeScale))
         u.gaze = SIMD4(Float(pose.eye.x), Float(pose.eye.y), Float(pose.time), Float(pose.squint))

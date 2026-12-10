@@ -1,5 +1,6 @@
 import BroskiPersona
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Live rig controls, mirroring the original Rive inspector: one joystick driving head and body,
 /// plus the eye and glow inputs.
@@ -16,6 +17,20 @@ struct TuningPanel: View {
                 }
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
+            }
+
+            Section("Tools") {
+                Toggle("Glass background", isOn: Binding(
+                    get: { engine.tuning.toolStyle == .circle },
+                    set: { engine.tuning.toolStyle = $0 ? .circle : .icon }
+                ))
+                ToolIconControls(engine: engine)
+                LabeledContent("Minimum stay") {
+                    Text("\(engine.tuning.minimumToolStay, specifier: "%.1f") s")
+                        .monospacedDigit()
+                }
+                Slider(value: $engine.tuning.minimumToolStay, in: 0...5, step: 0.1)
+                    .accessibilityLabel("Minimum stay in seconds")
             }
 
             Section("Eyes") {
@@ -36,8 +51,11 @@ struct TuningPanel: View {
             }
 
             Section {
-                Button("Reset", role: .destructive) { engine.tuning = PersonaTuning() }
-                    .disabled(engine.tuning == PersonaTuning())
+                Button("Reset", role: .destructive) {
+                    engine.tuning = PersonaTuning()
+                    engine.toolAppearance.removeAll()
+                }
+                .disabled(engine.tuning == PersonaTuning() && engine.toolAppearance.isEmpty)
             }
         }
         .formStyle(.grouped)
@@ -109,5 +127,74 @@ struct Joystick: View {
         .accessibilityElement()
         .accessibilityLabel("Look joystick")
         .accessibilityHint("Drag to point Broski's head")
+    }
+}
+
+private struct ToolIconControls: View {
+    let engine: PersonaEngine
+    @Environment(\.colorScheme) private var scheme
+    @State private var tool = DemoTool.search
+    @State private var importing = false
+    @State private var importError: String?
+
+    private var appearance: ToolAppearance {
+        engine.toolAppearance[tool.rawValue] ?? ToolAppearance()
+    }
+
+    var body: some View {
+        Picker("Tool", selection: $tool) {
+            ForEach(DemoTool.allCases, id: \.self) { item in
+                Text(item.rawValue).tag(item)
+            }
+        }
+        ColorPicker("Icon color", selection: Binding(
+            get: { appearance.color ?? (scheme == .dark ? .white : .indigo) },
+            set: { engine.toolAppearance[tool.rawValue, default: ToolAppearance()].color = $0 }
+        ), supportsOpacity: false)
+        HStack {
+            (appearance.icon ?? Image(systemName: tool.symbol))
+                .renderingMode(appearance.color == nil ? nil : .template)
+                .resizable().scaledToFit()
+                .frame(width: 22, height: 22)
+                .foregroundStyle(appearance.color ?? (scheme == .dark ? Color.white : .indigo))
+            Button("Import SVG…") { importing = true }
+            Menu {
+                Button("Original color") {
+                    engine.toolAppearance[tool.rawValue]?.color = nil
+                }
+                .disabled(appearance.color == nil)
+                Button("Default icon") { engine.toolAppearance[tool.rawValue] = nil }
+                    .disabled(appearance == ToolAppearance())
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .fixedSize()
+            .accessibilityLabel("Restore icon or color")
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.svg]) { result in
+            do {
+                let url = try result.get()
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let data = try Data(contentsOf: url)
+                #if os(macOS)
+                guard let image = NSImage(data: data), image.isValid else { throw CocoaError(.fileReadCorruptFile) }
+                let icon = Image(nsImage: image)
+                #else
+                guard let image = UIImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
+                let icon = Image(uiImage: image)
+                #endif
+                engine.toolAppearance[tool.rawValue] = ToolAppearance(icon: icon)
+            } catch {
+                importError = error.localizedDescription
+            }
+        }
+        .alert("Couldn’t open SVG", isPresented: Binding(
+            get: { importError != nil }, set: { if !$0 { importError = nil } }
+        )) {
+            Button("OK") { importError = nil }
+        } message: {
+            Text(importError ?? "")
+        }
     }
 }

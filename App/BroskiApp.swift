@@ -29,12 +29,39 @@ struct BroskiApp: App {
 }
 
 #if os(macOS)
+struct WindowActions {
+    let files: () -> Void
+    let website: () -> Void
+    let references: () -> Void
+}
+
+extension FocusedValues {
+    @Entry var windowActions: WindowActions?
+}
+
 /// Every gesture in the menu bar, with a single-key shortcut.
 struct GestureCommands: Commands {
+    @FocusedValue(\.windowActions) private var windows
     let engine: PersonaEngine
 
     var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("Open files…") { windows?.files() }.keyboardShortcut("o")
+            Button("Open website…") { windows?.website() }.keyboardShortcut("l")
+            Button("Mercy references") { windows?.references() }.keyboardShortcut("4", modifiers: [.command, .option])
+            Divider()
+            Button("Previous content window") { engine.windows.move(by: -1) }.keyboardShortcut("[")
+            Button("Next content window") { engine.windows.move(by: 1) }.keyboardShortcut("]")
+            Button("Restore window size") { engine.windows.setZoom(1) }.keyboardShortcut("0")
+        }
         CommandMenu("Broski") {
+            Button("Single tool") { ToolDemo.single.run(on: engine) }
+                .keyboardShortcut("1", modifiers: [])
+            Button("Parallel tools") { ToolDemo.parallel.run(on: engine) }
+                .keyboardShortcut("3", modifiers: [])
+            Button("Nine tools") { ToolDemo.stacked.run(on: engine) }
+                .keyboardShortcut("9", modifiers: [])
+            Divider()
             ForEach(PersonaGesture.allCases) { gesture in
                 Button(gesture.title) { engine.perform(gesture) }
                     .keyboardShortcut(gesture.shortcut, modifiers: [])
