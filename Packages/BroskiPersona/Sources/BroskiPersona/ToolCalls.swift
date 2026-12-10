@@ -383,7 +383,8 @@ struct ToolOverlay: View {
         let offset = call.position(at: progress, calm: engine.calm)
         let diameter = layout.unit * ToolArea(layout).diameter
         let recession: Double = 1 - pow(0.46, depth)
-        let shift = SIMD2(-call.path.side * 0.58, -0.42) * (diameter * recession)
+        let shiftScale = diameter * recession
+        let shift = SIMD2<Double>(-call.path.side * 0.58 * shiftScale, -0.42 * shiftScale)
         let center = layout.headCenter + offset * layout.unit + shift
         let glass = engine.tuning.toolStyle == .circle
         let appearance = engine.toolAppearance[call.name]

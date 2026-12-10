@@ -65,14 +65,17 @@ demo with [Dimension's production notes](https://dimensionstudio.co/work/mercy/)
 On Mac, use **⌘O** for files, **⌘L** for a website and **⌥⌘4** for the demo.
 
 A single preview can sit left, below or right. Open more files to arrange them around
-the face, with smaller previews behind the front pair. Select a neighbour, swipe horizontally
+the face, with smaller previews behind the front pair. Select a neighbour, swipe horizontally on the bottom window counter,
 or use **⌘[** and **⌘]** to cycle. Scroll inside the selected document or website.
 Only browsers have an address bar. Images, movies and PDFs use their oriented image, video
 or first-page dimensions. Text uses an estimated reading area and Word uses a paper proportion.
 
 Pinch or use the magnifiers to resize. The diagonal arrows fill the character area and
-restore the arrangement. **⌘0** also restores the selected window. When enlarged, swipe
-over the bottom controls to switch. Reduce Motion disables floating and simplifies arrivals.
+restore the arrangement. **⌘0** also restores the selected window. On Mac, horizontal trackpad scrolling switches windows only when started over the bottom
+controls. Web pages keep their own scrolling and stay steady while reading. Wide pages
+automatically fit down to 45% scale, with scrolling available beyond that limit.
+While reading, idle character rendering runs at 30 fps and speeds up for interactions.
+Reduce Motion disables floating and simplifies arrivals.
 
 Tool hosts can present results directly on the main actor. Each result has a stable handle
 independent of the temporary icon shown by `beginTool`.

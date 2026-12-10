@@ -79,7 +79,7 @@ public enum PersonaGesture: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// What a clip adds to the pose at one instant. Angles in radians.
-struct PoseDelta {
+struct PoseDelta: Equatable {
     var yaw = 0.0, pitch = 0.0, roll = 0.0
     var lift = 0.0          // head moves up (+) / down (-), in head units
     var lean = 0.0          // towards the viewer

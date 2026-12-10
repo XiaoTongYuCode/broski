@@ -110,6 +110,14 @@ public final class PersonaEngine {
         var defocus = 0.0
     }
 
+    // Reading needs only the idle breathing and blink animation. Keep full
+    // motion for the entrance, gestures, tracking and active tool animations.
+    var renderFPS: Int {
+        if time > 2, windows.count > 0, clips.isEmpty, tools.displayed.isEmpty,
+           tracking == .idle, voiceResponse == PoseDelta() { return 30 }
+        return tools.displayed.count > 16 || calm ? 60 : 120
+    }
+
     func step(_ rawDt: Double) {
         let dt = min(max(rawDt, 0), 1.0 / 20)
         time += dt

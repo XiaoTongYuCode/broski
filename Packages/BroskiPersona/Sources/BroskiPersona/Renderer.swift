@@ -137,7 +137,7 @@ final class PersonaRenderer: NSObject, MTKViewDelegate {
 
         // Keep animation time moving when the GPU falls behind. Skip a draw
         // instead of blocking the main thread waiting for another drawable.
-        let fps = engine.tools.displayed.count > 16 || engine.calm ? 60 : 120
+        let fps = engine.renderFPS
         if view.preferredFramesPerSecond != fps { view.preferredFramesPerSecond = fps }
         guard inFlight.wait(timeout: .now()) == .success else { return }
         var submitted = false
@@ -229,7 +229,7 @@ final class PersonaRenderer: NSObject, MTKViewDelegate {
             * translation(pivot.x, pivot.y, pivot.z) * rotation * translation(-pivot.x, -pivot.y, -pivot.z)
 
         // Project an interior point above the jaw so the neck stays tucked inside the turning skull.
-        let neckClip = viewProjection * model * SIMD4<Float>(0, -0.20, 0.02, 1)
+        let neckClip = simd_mul(simd_mul(viewProjection, model), SIMD4<Float>(0, -0.20, 0.02, 1))
         let neckPx = SIMD2<Double>(
             (Double(neckClip.x / neckClip.w) + 1) / 2 * w,
             (1 - Double(neckClip.y / neckClip.w)) / 2 * h

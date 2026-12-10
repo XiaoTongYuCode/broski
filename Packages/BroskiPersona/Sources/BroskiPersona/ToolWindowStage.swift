@@ -67,7 +67,7 @@ struct ToolWindowStage: View {
                         .opacity(active ? 1 : 1 - row.expansion)
                         .allowsHitTesting(active || !row.expanded)
                         .accessibilityHidden(!active && row.expanded)
-                        .modifier(FloatMotion(id: item.id, enabled: !calm && row.expansion == 0))
+                        .modifier(FloatMotion(id: item.id, enabled: !item.isBrowser && !calm && row.expansion == 0))
                         .position(x: rect.midX + drag, y: rect.midY)
                         .zIndex(active ? 3 : wing == 0 ? 2 : 1)
                         .transition(calm ? .opacity : .modifier(active: Arrival(hidden: true), identity: Arrival(hidden: false)))
@@ -81,9 +81,6 @@ struct ToolWindowStage: View {
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .clipped()
-            #if os(macOS)
-            .background { if windows.count > 1 && !row.expanded { TrackpadSwitch(windows: windows) } }
-            #endif
             .offset(y: top)
             .animation(calm ? .easeOut(duration: 0.15) : .timingCurve(0.18, 0.78, 0.19, 1, duration: 0.61), value: windows.count)
             .animation(calm ? nil : .smooth(duration: 0.36), value: row.visible.map { items[$0].aspect })
@@ -142,7 +139,6 @@ struct ToolWindowStage: View {
                     .accessibilityLabel(item.title).accessibilityAddTraits(.isButton)
             }
         }
-        .simultaneousGesture(swipe, isEnabled: !expanded && windows.count > 1)
     }
 
     private func controls(_ row: WindowOrbit) -> some View {
@@ -187,13 +183,13 @@ struct ToolWindowStage: View {
         .padding(.horizontal, 16).frame(height: 40)
         .glassEffect(.regular, in: .capsule)
         #if os(macOS)
-        .background { if row.expanded && row.count > 1 { TrackpadSwitch(windows: windows) } }
+        .background { if row.count > 1 { TrackpadSwitch(windows: windows) } }
         #endif
     }
 }
 
 #if os(macOS)
-/// Page across the orbit, or just over the controls when reading at full size.
+/// Only consume horizontal trackpad gestures over the bottom controls.
 private struct TrackpadSwitch: NSViewRepresentable {
     let windows: ToolWindows
     func makeNSView(context: Context) -> Strip { Strip(windows: windows) }
@@ -203,6 +199,7 @@ private struct TrackpadSwitch: NSViewRepresentable {
         let windows: ToolWindows
         var distance = 0.0
         var switched = false
+        var beganOnControls = false
         init(windows: ToolWindows) { self.windows = windows; super.init(frame: .zero) }
         required init?(coder: NSCoder) { nil }
         private var monitor: Any?
@@ -211,9 +208,13 @@ private struct TrackpadSwitch: NSViewRepresentable {
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                guard let self, event.window === self.window,
-                      self.bounds.contains(self.convert(event.locationInWindow, from: nil)),
-                      !event.phase.isEmpty || !event.momentumPhase.isEmpty,
+                guard let self, event.window === self.window else { return event }
+                if event.phase.contains(.began) {
+                    self.distance = 0
+                    self.switched = false
+                    self.beganOnControls = self.bounds.contains(self.convert(event.locationInWindow, from: nil))
+                }
+                guard self.beganOnControls, !event.phase.isEmpty || !event.momentumPhase.isEmpty,
                       abs(event.scrollingDeltaX) > 1.5 * abs(event.scrollingDeltaY) else { return event }
                 self.page(event)
                 return nil
@@ -221,7 +222,6 @@ private struct TrackpadSwitch: NSViewRepresentable {
         }
         private func page(_ event: NSEvent) {
             guard event.momentumPhase.isEmpty else { return }
-            if event.phase.contains(.began) { distance = 0; switched = false }
             guard !switched, abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return }
             distance += event.scrollingDeltaX
             if abs(distance) >= 28 {

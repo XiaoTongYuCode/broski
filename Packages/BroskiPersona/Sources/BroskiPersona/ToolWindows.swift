@@ -27,6 +27,10 @@ final class ToolWindow: Identifiable {
     var title: String
     var zoom = 1.0
     var aspect = 1.25
+    var isBrowser: Bool {
+        if case .web = source { return true }
+        return false
+    }
     var minimumReadingWidth: Double {
         switch source {
         case .web: return 320

@@ -171,7 +171,7 @@ private struct ReadingPane: View {
 private struct BrowserPane: View {
     let item: ToolWindow
     let initial: URL
-    @State private var page = WebPage()
+    @State private var page = BrowserLayout.makePage()
     @State private var address = ""
     @State private var failure: String?
     @FocusState private var editing: Bool

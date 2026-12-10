@@ -1,0 +1,42 @@
+import Testing
+import WebKit
+@testable import BroskiPersona
+
+@MainActor
+struct BrowserLayoutTests {
+    @Test func readingRateRecoversForInteraction() {
+        let engine = PersonaEngine()
+        engine.windows.openMarkdown("Read", title: "Test")
+        #expect(engine.renderFPS == 120)
+        for _ in 0..<150 { engine.step(1.0 / 60) }
+        #expect(engine.renderFPS == 30)
+        engine.perform(.smile)
+        #expect(engine.renderFPS == 120)
+    }
+
+    #if os(macOS)
+    @Test func fixedWidthFitsAndRecoversAfterResizing() async throws {
+        let config = WKWebViewConfiguration()
+        config.userContentController.addUserScript(WKUserScript(
+            source: BrowserLayout.script, injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true, in: .defaultClient))
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1050, height: 640), configuration: config)
+        view.loadHTMLString("<!doctype html><body style='margin:0;min-width:1250px;height:1500px'>Test</body>", baseURL: nil)
+        for width: CGFloat in [1050, 714, 1500, 1050] {
+            view.setFrameSize(CGSize(width: width, height: 640))
+            var fits = false
+            for _ in 0..<50 {
+                try await Task.sleep(for: .milliseconds(50))
+                let result = try await view.evaluateJavaScript("""
+                    location.protocol === 'about:' && document.body?.textContent === 'Test' &&
+                    document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 &&
+                    Math.abs(document.body.getBoundingClientRect().width - innerWidth) < 30 &&
+                    (innerWidth < 1250 || !document.documentElement.style.zoom)
+                    """)
+                if result as? Bool == true { fits = true; break }
+            }
+            #expect(fits, "Width \(width)")
+        }
+    }
+    #endif
+}
