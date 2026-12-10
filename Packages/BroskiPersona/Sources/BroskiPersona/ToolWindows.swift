@@ -22,7 +22,9 @@ final class ToolWindow: Identifiable {
     enum Source {
         case file(FileAccess), web(URL), markdown(String), content(DisplayKind, String, String)
     }
-    let id = UUID()
+    let id: UUID
+    let displayInstance = UUID()
+    var managed = false
     let source: Source
     var title: String
     var zoom = 1.0
@@ -42,6 +44,8 @@ final class ToolWindow: Identifiable {
     }
     var lastURL: URL?
     @ObservationIgnored weak var browser: WebPage?
+    var expiresAt: Date?
+    @ObservationIgnored var expiryTask: Task<Void, Never>?
     var playbackTime = 0.0
     var matches: [Point] = []
     var lastForecast: (point: Point, result: Forecast, fetched: Date)?
@@ -50,7 +54,8 @@ final class ToolWindow: Identifiable {
     var remaining: TimeInterval?
     var calendarDate = Date()
 
-    init(_ source: Source, title: String) {
+    init(_ source: Source, title: String, id: UUID = UUID()) {
+        self.id = id
         self.source = source
         self.title = title
         switch source {
@@ -75,7 +80,14 @@ final class ToolWindow: Identifiable {
 /// Shared commands for tool hosts, window controls and gesture input.
 @MainActor @Observable
 public final class ToolWindows {
-    public var placement: WindowPlacement = .below
+    #if os(macOS)
+    public let previews = ToolPreviews()
+    public let displaySocket = DisplaySocket()
+    #endif
+    /// Applies to newly opened DSH displays. Local files stay open by default.
+    public var defaultDisplaySeconds = 0
+    @ObservationIgnored var onInteraction: (() -> Void)?
+    public var placement: WindowPlacement = .below { didSet { onInteraction?() } }
     private(set) var items: [ToolWindow] = []
     public private(set) var selected: UUID?
     public var count: Int { items.count }
@@ -149,34 +161,53 @@ public final class ToolWindows {
         items.first { $0.id == id }?.browser
     }
 
+    func installDisplay(_ source: ToolWindow.Source, title: String, replacing old: ToolWindow?) -> ToolWindow {
+        let item = ToolWindow(source, title: title, id: old?.id ?? UUID())
+        item.managed = true
+        if let old, let i = items.firstIndex(where: { $0 === old }) {
+            item.zoom = old.zoom
+            item.expiresAt = old.expiresAt
+            item.expiryTask = old.expiryTask
+            items[i] = item
+        } else {
+            _ = append(item)
+        }
+        return item
+    }
+
     private func append(_ item: ToolWindow) -> UUID {
+        onInteraction?()
         items.append(item)
         selected = item.id
         return item.id
     }
 
     public func select(_ id: UUID) {
-        if items.contains(where: { $0.id == id }) { selected = id }
+        if items.contains(where: { $0.id == id }) { onInteraction?(); selected = id }
     }
 
     public func move(by delta: Int) {
         guard !items.isEmpty else { return }
+        onInteraction?()
         selected = items[(index + delta % count + count) % count].id
     }
 
     public func setZoom(_ value: Double) {
         guard value.isFinite else { return }
+        onInteraction?()
         current?.zoom = min(4, max(0.65, value))
     }
 
     public func close(_ id: UUID) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].expiryTask?.cancel()
         items.remove(at: i)
         if selected == id { selected = items.isEmpty ? nil : items[min(i, count - 1)].id }
         if items.isEmpty { look = nil }
     }
 
     public func closeAll() {
+        for item in items { item.expiryTask?.cancel() }
         items.removeAll()
         selected = nil
         look = nil

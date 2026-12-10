@@ -58,6 +58,9 @@ public struct PersonaView: View {
             }
         }
         .overlay { ToolWindowStage(windows: engine.windows, verticalBias: verticalBias) }
+        #if os(macOS)
+        .overlay { ToolPreviewStage(previews: engine.windows.previews) }
+        #endif
     }
 }
 

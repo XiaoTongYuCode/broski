@@ -123,6 +123,7 @@ struct ToolWindowStage: View {
         return GeometryReader { bounds in
             let scale = min(1, max(1, bounds.size.width) / max(1, item.minimumReadingWidth))
             WindowContent(item: item, selected: selected)
+                .id(item.displayInstance)
                 .frame(width: bounds.size.width / scale, height: bounds.size.height / scale)
                 .scaleEffect(scale, anchor: .topLeading)
         }
@@ -175,6 +176,20 @@ struct ToolWindowStage: View {
             Button { windows.setZoom(row.expanded ? 1 : WindowOrbit.fillZoom) } label: {
                 Image(systemName: row.expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
             }.help(row.expanded ? "Restore window" : "Fill stage")
+            if let item = windows.current, let end = item.expiresAt {
+                Button {
+                    try? windows.setLifetime(item, seconds: 0)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "pin")
+                        if row.size.width >= 440 {
+                            Text(end, style: .timer).monospacedDigit().fixedSize()
+                        }
+                    }
+                }
+                .help("保持打开，取消自动关闭")
+                .accessibilityLabel("保持打开，取消自动关闭")
+            }
             Button { if let id = windows.selected { windows.close(id) } } label: {
                 Image(systemName: "xmark")
             }.help("Close window")

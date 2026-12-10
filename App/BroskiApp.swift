@@ -9,6 +9,9 @@ struct BroskiApp: App {
 
     init() {
         let engine = PersonaEngine()
+        if let seconds = UserDefaults.standard.object(forKey: "autoSleepSeconds") as? Int {
+            engine.autoSleepSeconds = min(86400, max(0, seconds))
+        }
         _engine = State(initialValue: engine)
         _voice = State(initialValue: VoiceAttention(engine: engine))
     }

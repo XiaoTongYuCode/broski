@@ -1,0 +1,12 @@
+#!/bin/sh
+# Mount the native plugin only for this DSH process.
+set -eu
+dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd -P)
+profile=${1:-web}
+if [ "$#" -gt 0 ]; then shift; fi
+dsh=${DSH_BIN:-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"}
+patch=$(mktemp -d)
+trap 'rm -f "$patch/broski.yml"; rmdir "$patch"' EXIT
+escaped=$(printf %s "$dir/broski.mjs" | sed "s/'/''/g")
+printf '%s\n' '- insert:' '    - id: broski-displays' "      name: '$escaped'" >"$patch/broski.yml"
+"$dsh" "$profile" --patch "$patch/broski.yml" "$@"

@@ -57,18 +57,7 @@ enum ToolDemo: String {
 
     @MainActor
     func run(on engine: PersonaEngine) {
-        let examples = DemoTool.allCases
-        let count = self == .single ? 1 : (self == .parallel ? 3 : 9)
-        for index in 0..<count {
-            let example = examples[index % examples.count]
-            let id = engine.beginTool(example.rawValue, icon: Image(systemName: example.symbol))
-            // The short demo finishes in flight so the minimum stay is easy to preview.
-            let duration = self == .single ? 0.45 : 3.6 + Double(count - 1 - index) * 0.75
-            Task {
-                try? await Task.sleep(for: .seconds(duration))
-                engine.endTool(id)
-            }
-        }
+        engine.showToolDemo(count: self == .single ? 1 : (self == .parallel ? 3 : 9))
     }
 }
 

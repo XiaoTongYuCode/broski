@@ -6,6 +6,10 @@ import UniformTypeIdentifiers
 /// plus the eye and glow inputs.
 struct TuningPanel: View {
     @Bindable var engine: PersonaEngine
+    #if os(macOS)
+    @AppStorage("wideToolPreviews") private var wideToolPreviews = true
+    @AppStorage("displaySeconds") private var displaySeconds = 0
+    #endif
 
     var body: some View {
         Form {
@@ -18,6 +22,35 @@ struct TuningPanel: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
             }
+
+            Section("自动睡眠") {
+                TextField("空闲秒数", value: Binding(
+                    get: { engine.autoSleepSeconds },
+                    set: { value in
+                        engine.autoSleepSeconds = min(86400, max(0, value))
+                        UserDefaults.standard.set(engine.autoSleepSeconds, forKey: "autoSleepSeconds")
+                    }
+                ), format: .number.grouping(.never))
+                Text("默认 120 秒，0 表示关闭。聆听和任务进行期间保持清醒。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            #if os(macOS)
+            Section("DSH 人物与窗口") {
+                Toggle("本次允许本机控制人物和窗口", isOn: Bindable(engine.windows.displaySocket).enabled)
+                if !engine.windows.displaySocket.status.isEmpty {
+                    Text(engine.windows.displaySocket.status).font(.caption)
+                }
+                Toggle("宽屏工具预览", isOn: $wideToolPreviews)
+                Text(engine.windows.previews.wide ? "读取和编辑片段、搜索网页各展示 1 秒。网页会自动联网。"
+                     : "展开人物区域至至少 900 点且宽大于高，即可预览文件片段并自动访问搜索网页。")
+                    .font(.caption).foregroundStyle(.secondary)
+                TextField("默认展示秒数", value: $displaySeconds, format: .number.grouping(.never))
+                    .onSubmit { displaySeconds = min(86400, max(0, displaySeconds)) }
+                Text("0 秒保持打开。仅影响新建的 DSH 展示。开启后，本机同一用户的进程可读取窗口标题和布局、控制人物动作、外观及展示。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            #endif
 
             Section("Tools") {
                 Toggle("Glass background", isOn: Binding(

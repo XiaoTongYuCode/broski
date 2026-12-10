@@ -4,6 +4,14 @@ A universal (iPhone · iPad · Mac) persona: a **3D head** (`Head.usdz`, rendere
 **2D body** (an SDF silhouette drawn in the same pass), with the gradient look in light mode and
 the blue glow in dark mode.
 
+**DeepSeek Harness (DSH) on Mac** · [中文接入指南与当前进度](integrations/dsh/README.md)
+· [Quick start](#dsh-persona-and-window-tools-mac)
+
+Broski can act as the visual interface for a DSH session. Enter a request in
+DSH Web or an SDK client. DSH can see the current stage, play expressions
+and manage live displays. The ear button creates an editable local transcript.
+Copy the draft into DSH when you want to submit it.
+
 ```sh
 bun broski:ios     # newest iPhone Pro simulator   (SIM="iPhone 17" bun broski:ios)
 bun broski:ipad    # iPad Pro 13-inch simulator
@@ -31,6 +39,19 @@ bun asc:create     # register com.joeblau.broski + App Store Connect record (joe
 - Mac: every gesture is in the **Broski** menu with a single-key shortcut (B, D, Q, W, S, T, N, H, L, O, X, K, E, Z).
 - Debug: launch with `-BroskiGesture smile` to play a gesture on start.
 
+## Mandarin dictation
+
+Tap the ear (Mac: **⇧⌘M**) to start live Mandarin transcription. Tap again
+to finish, edit the draft, or choose **展示** to open it as a plain-text window.
+Each recording appends to the in-memory draft. Reopen it from the content menu
+under **转写草稿**. Copy any text you want to keep before quitting.
+
+Right-click or long-press the ear and choose **仅响应音量** for volume-only reactions.
+During dictation, Broski uses the same audio tap for
+reactions and Apple's on-device SpeechTranscriber (zh_CN). The first use may
+download a language asset on supported devices. Audio and draft text stay local.
+The draft is ready for manual use. There is currently no automatic Harness submission.
+
 ## Camera hand gestures
 
 Open a website or file, then turn on the eye button in the toolbar.
@@ -49,6 +70,39 @@ Hand detection runs only with content windows open, processes one hand at up to
 16 frames per second, and stores no frames.
 Camera capture pauses when the scene is inactive. The trackpad, bottom controls
 and keyboard shortcuts remain available with the camera off.
+
+## Idle sleep
+
+Broski sleeps after 120 idle seconds. Set the delay in the inspector, or use
+zero to keep it awake. Listening and active tasks hold off automatic sleep.
+Sleep preserves open windows and their individual display timers.
+
+## DSH persona and window tools (Mac)
+
+Tested with DeepSeek Harness CLI **0.2.2-rc.5** on macOS. Use a DSH
+profile with a working model. From the repository root:
+
+1. Build and launch Broski with `bun broski:mac` (Xcode 26 and XcodeGen).
+2. In the inspector, enable **本次允许本机控制人物和窗口** and wait for **已就绪**.
+3. Run `./integrations/dsh/run web` and use the newly opened DSH Web page.
+4. Ask “Show a Markdown window called Notes for 10 seconds, then wink.”
+   Ask which windows are open to check state reporting.
+
+For a custom client, launch `./integrations/dsh/run sdk` as its stdio process.
+The launcher loads a native plugin for that process only. Restart through the
+launcher after plugin updates. Existing Desktop sessions retain their own tools.
+
+The plugin exposes 14 tools and communicates directly with Broski over a local
+Unix socket. DSH handles the model, tools and approvals. While enabled, processes
+under the same Mac account can control the stage. Window titles and UI metadata
+enter the connected model's context. See the [integration guide](integrations/dsh/README.md)
+for the data flow, verified features, permissions and troubleshooting.
+
+On a landscape stage at least 900 points wide, successful file reads and edits
+briefly show excerpts. Web search opens public result URLs in transient WebKit
+previews, two at a time. Each stays for one second after navigation commits.
+Turn off **宽屏工具预览** in the inspector to disable automatic network previews
+and file excerpts. Regular windows retain their focus and lifetime.
 
 ## Tool calls
 

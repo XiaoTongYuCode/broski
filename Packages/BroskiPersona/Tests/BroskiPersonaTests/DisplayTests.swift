@@ -77,10 +77,11 @@ struct DisplayTests {
             view.loadHTMLString(try PreviewDocument.render(.html, html, "", enabled), baseURL: nil)
             for _ in 0..<50 {
                 try await Task.sleep(for: .milliseconds(60))
-                if probe.text != nil { break }
+                // WebKit can report the initial empty frame before the fixture loads.
+                if let text = probe.text, !text.isEmpty { break }
             }
             let expected = enabled ? "interactive" : "static"
-            #expect(probe.text == expected, "HTML frame got " + (probe.text ?? "nothing"))
+            #expect(probe.text == expected, "HTML frame got \(probe.text ?? "nothing")")
         }
     }
 

@@ -8,6 +8,13 @@ public final class VoiceAttention {
     public private(set) var status = Status.off
     public var isOn: Bool { status == .starting || status == .listening }
 
+    public var transcript = ""
+    public private(set) var dictating = false
+    public private(set) var finishing = false
+    public private(set) var dictationError: String?
+    private var inputStream: DictationInput?
+    private var recognition: Task<Void, Never>?
+
     private let persona: PersonaEngine
     private var capture: AVAudioEngine?
     private var generation = 0
@@ -21,13 +28,32 @@ public final class VoiceAttention {
 
     public func toggle() {
         if isOn { stop(); return }
+        start(transcribe: false)
+    }
+
+    public func startDictation() {
+        stop()
+        dictationError = nil
+        dictating = true
+        start(transcribe: true)
+    }
+
+    public func finishDictation() {
+        guard dictating, !finishing else { return }
+        guard status == .listening else { stop(); return }
+        finishing = true
+        releaseAudio()
+        inputStream?.continuation.finish()
+    }
+
+    private func start(transcribe: Bool) {
         generation += 1
         let id = generation
         status = .starting
         Task { [self] in
             let allowed = await AVCaptureDevice.requestAccess(for: .audio)
             guard generation == id else { return }
-            guard allowed else { status = .denied; return }
+            guard allowed else { stop(); status = .denied; return }
             do {
                 #if os(iOS)
                 let session = AVAudioSession.sharedInstance()
@@ -42,31 +68,54 @@ public final class VoiceAttention {
                     fail()
                     return
                 }
-                capture = audio
-                input.installTap(onBus: 0, bufferSize: 2048, format: nil,
-                                 block: Self.meter { [weak self] level, dt in
-                    Task { @MainActor in
-                        guard let self, self.generation == id, self.status == .listening else { return }
-                        self.persona.voiceResponse = self.dynamics.sample(level: level, duration: dt)
+                if transcribe {
+                    let stream = DictationInput()
+                    inputStream = stream
+                    let prefix = transcript.isEmpty ? "" : transcript + "\n"
+                    recognition = Task {
+                        do {
+                            try await Dictation.run(stream, rate: format.sampleRate) {
+                                guard self.generation == id else { throw CancellationError() }
+                                try self.listen(audio, id: id, stream: stream)
+                            } update: { text in
+                                if self.generation == id { self.transcript = prefix + text }
+                            }
+                        } catch {
+                            if self.generation == id { self.dictationError = error.localizedDescription }
+                        }
+                        if self.generation == id { self.stop() }
                     }
-                })
-                try audio.start()
-                status = .listening
-                monitor = Task { [weak self] in
-                    while !Task.isCancelled {
-                        try? await Task.sleep(for: .milliseconds(500))
-                        guard let self, self.generation == id else { return }
-                        if !audio.isRunning { self.fail(); return }
-                    }
+                } else {
+                    try listen(audio, id: id, stream: nil)
                 }
             } catch { fail() }
         }
     }
 
-    // Only scalar levels cross from the audio callback to the animation.
-    private nonisolated static func meter(_ report: @escaping @Sendable (Double, Double) -> Void) -> AVAudioNodeTapBlock {
+    private func listen(_ audio: AVAudioEngine, id: Int, stream: DictationInput?) throws {
+        capture = audio
+        audio.inputNode.installTap(onBus: 0, bufferSize: 2048, format: nil,
+                                   block: Self.meter(stream) { [weak self] level, dt in
+            Task { @MainActor in
+                guard let self, self.generation == id, self.status == .listening else { return }
+                self.persona.voiceResponse = self.dynamics.sample(level: level, duration: dt)
+            }
+        })
+        try audio.start()
+        status = .listening
+        monitor = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled, let self, self.generation == id else { return }
+                if !audio.isRunning { self.fail(); return }
+            }
+        }
+    }
+
+    private nonisolated static func meter(_ stream: DictationInput?, _ report: @escaping @Sendable (Double, Double) -> Void) -> AVAudioNodeTapBlock {
         { buffer, _ in
             guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return }
+            stream?.append(buffer)
             var rms: Float = 0
             vDSP_rmsqv(data[0], vDSP_Stride(buffer.stride), &rms, vDSP_Length(buffer.frameLength))
             report(20 * log10(max(Double(rms), 0.0001)), Double(buffer.frameLength) / buffer.format.sampleRate)
@@ -80,6 +129,16 @@ public final class VoiceAttention {
 
     public func stop() {
         generation += 1
+        inputStream?.continuation.finish()
+        inputStream = nil
+        recognition?.cancel()
+        recognition = nil
+        dictating = false
+        finishing = false
+        releaseAudio()
+    }
+
+    private func releaseAudio() {
         monitor?.cancel()
         monitor = nil
         capture?.stop()

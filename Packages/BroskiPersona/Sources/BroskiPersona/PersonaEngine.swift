@@ -52,27 +52,73 @@ public final class PersonaEngine {
 
     @ObservationIgnored var voiceResponse = PoseDelta()
 
-    public init() {}
+    public init() {
+        windows.onInteraction = { [weak self] in self?.interact() }
+    }
+
+    public var autoSleepSeconds = 120 {
+        didSet { lastInteraction = .now }
+    }
+    public var listening = false {
+        didSet { if listening { interact() } else { lastInteraction = .now } }
+    }
+    public var appearance = ""
+    @ObservationIgnored var lastInteraction = ContinuousClock.now
+    @ObservationIgnored var activeCalls = Set<UUID>()
+    @ObservationIgnored var remoteRuns: [String: ContinuousClock.Instant] = [:]
+    @ObservationIgnored var remoteIcons: [String: [String: UUID]] = [:]
+    @ObservationIgnored var directedLook: (point: SIMD2<Double>, until: ContinuousClock.Instant)?
+    @ObservationIgnored var reactionTask: Task<Void, Never>?
+    @ObservationIgnored var reactionName: String?
+    @ObservationIgnored var reactionUntil = ContinuousClock.now
+
+    public func interact() {
+        lastInteraction = .now
+        if isAsleep { wake() }
+    }
+
+    public func noteInput() { lastInteraction = .now }
+
+    public func checkIdle(at now: ContinuousClock.Instant = .now) {
+        for key in Array(remoteRuns.keys) where remoteRuns[key]! <= now {
+            finishRemoteRun(key)
+        }
+        guard autoSleepSeconds > 0, !isAsleep, !listening, activeCalls.isEmpty,
+              remoteRuns.isEmpty, now >= reactionUntil, now >= (directedLook?.until ?? lastInteraction),
+              now >= lastInteraction.advanced(by: .seconds(autoSleepSeconds)) else { return }
+        sleep()
+    }
+
+    func setSleeping(_ sleeping: Bool) {
+        lastInteraction = .now
+        if sleeping != isAsleep { sleeping ? sleep() : wake() }
+    }
 
     // MARK: Public control
 
     /// Supply a symbol or asset image. Each invocation gets its own completion handle.
     public func beginTool(_ name: String, icon: Image) -> UUID {
-        if isAsleep { wake() }
-        return tools.begin(name: name, icon: icon, time: time, minimumStay: tuning.minimumToolStay, calm: calm)
+        interact()
+        let id = tools.begin(name: name, icon: icon, time: time, minimumStay: tuning.minimumToolStay, calm: calm)
+        activeCalls.insert(id)
+        return id
     }
 
     /// Call on success, failure or cancellation. Fast calls still get their full stay.
     public func endTool(_ id: UUID) {
+        if activeCalls.remove(id) != nil { lastInteraction = .now }
         tools.end(id, time: time)
     }
 
     public func perform(_ gesture: PersonaGesture) {
         if gesture == .sleep {
-            isAsleep ? wake() : sleep()
+            reactionTask?.cancel()
+            setSleeping(!isAsleep)
             return
         }
-        if isAsleep { wake(); return }
+        interact()
+        reactionName = gesture.rawValue
+        reactionUntil = ContinuousClock.now.advanced(by: .seconds(gesture.duration))
         // Restarting a gesture that is already playing restarts it rather than stacking.
         clips.removeAll { $0.gesture == gesture }
         clips.append((gesture, time))
@@ -82,7 +128,7 @@ public final class PersonaEngine {
     public func attend(to point: SIMD2<Double>?, source: AttentionSource) {
         if let point {
             // A deliberate interaction wakes a sleeping Broski.
-            if isAsleep, source != .face { wake() }
+            if source != .face { interact(); directedLook = nil }
             if tools.focus == nil, tracking == .idle || tracking == .face, source != tracking, source != .face {
                 clips.append((.blink, time))
             }
@@ -157,6 +203,10 @@ public final class PersonaEngine {
         if let toolLook, !isAsleep { look = toolLook }
         if wasWatchingTool, tools.focus == nil, tracking == .pointer { targetSetAt = time }
 
+        if let directedLook, !isAsleep, ContinuousClock.now < directedLook.until {
+            look = directedLook.point
+        }
+
         // Idle blinking and tiny eye darts.
         if !isAsleep, time >= nextBlink {
             clips.append((Double.random(in: 0...1) < 0.15 ? .doubleBlink : .blink, time))
@@ -215,6 +265,9 @@ public final class PersonaEngine {
     @ObservationIgnored private var sleepStart = 0.0
 
     private func sleep() {
+        reactionName = nil
+        reactionUntil = .now
+        directedLook = nil
         clips.removeAll()
         isAsleep = true
         sleepStart = time

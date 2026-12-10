@@ -46,7 +46,11 @@ struct BrowserLayoutTests {
                 let result = try await view.evaluateJavaScript("""
                     location.protocol === 'about:' && document.body?.textContent === 'Test' &&
                     document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 &&
-                    Math.abs(document.body.getBoundingClientRect().width - innerWidth) < 30 &&
+                    // WebKit reports body layout width before root CSS zoom. Compare
+                    // its rendered width with the viewport inside the scrollbar.
+                    Math.abs(innerWidth - \(width)) <= 1 &&
+                    Math.abs(document.body.offsetWidth * (parseFloat(getComputedStyle(document.documentElement).zoom) || 1)
+                        - document.documentElement.clientWidth) <= 3 &&
                     (innerWidth < 1250 || !document.documentElement.style.zoom)
                     """)
                 if result as? Bool == true { fits = true; break }

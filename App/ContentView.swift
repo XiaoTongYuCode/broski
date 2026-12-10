@@ -5,6 +5,11 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     let engine: PersonaEngine
     let voice: VoiceAttention
+    #if os(macOS)
+    @AppStorage("wideToolPreviews") private var wideToolPreviews = true
+    @AppStorage("displaySeconds") private var displaySeconds = 0
+    #endif
+    @State private var showingTranscript = false
     @State private var composing: DisplayKind?
     @State private var choosingFiles = false
     @State private var enteringURL = false
@@ -12,6 +17,7 @@ struct ContentView: View {
     @State private var fileError: String?
     @State private var face: FaceAttention
     #if os(macOS)
+    @State private var inputMonitor: Any?
     @State private var showTuning = true
     #else
     @State private var showTuning = false
@@ -50,6 +56,30 @@ struct ContentView: View {
                 }
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 360)
         }
+        .onChange(of: engine.windows.displaySocket.enabled, initial: true) { _, enabled in
+            if enabled { engine.windows.displaySocket.start(engine) }
+            else { engine.windows.displaySocket.stop(); engine.windows.previews.clear() }
+        }
+        .onChange(of: wideToolPreviews, initial: true) { _, enabled in
+            engine.windows.previews.enabled = enabled
+        }
+        .onAppear {
+            guard inputMonitor == nil else { return }
+            inputMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel, .magnify]) { event in
+                MainActor.assumeIsolated {
+                    if event.type == .scrollWheel || event.type == .magnify { engine.interact() }
+                    else { engine.noteInput() }
+                }
+                return event
+            }
+        }
+        .onDisappear {
+            if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }
+            inputMonitor = nil
+        }
+        .onChange(of: displaySeconds, initial: true) { _, seconds in
+            engine.windows.defaultDisplaySeconds = min(86400, max(0, seconds))
+        }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .navigationTitle("")
         .focusedSceneValue(\.windowActions, WindowActions(
@@ -84,7 +114,24 @@ struct ContentView: View {
             .ignoresSafeArea(.container, edges: .vertical)
             .onChange(of: scenePhase, initial: true) { _, phase in face.setActive(phase == .active) }
             .onDisappear { face.setActive(false) }
+            .onChange(of: voice.isOn || voice.finishing, initial: true) { _, active in engine.listening = active }
+            .onChange(of: appearance, initial: true) { _, value in engine.appearance = value }
+            .onChange(of: engine.appearance) { _, value in appearance = value }
+            .onChange(of: engine.tuning) { _, _ in engine.interact() }
+            .task {
+                while !Task.isCancelled {
+                    engine.checkIdle()
+                    do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                }
+            }
             .onAppear { face.setActive(scenePhase == .active) }
+            .safeAreaInset(edge: .bottom) {
+                if showingTranscript || voice.dictating {
+                    transcriptPanel
+                        .frame(maxWidth: 540)
+                        .padding(12)
+                }
+            }
             .sheet(item: $composing) { DisplayComposer(windows: engine.windows, initial: $0) }
             .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
                 do {
@@ -158,6 +205,7 @@ struct ContentView: View {
 
     private var windowMenu: some View {
         Menu {
+            Button { showingTranscript = true } label: { Label("转写草稿", systemImage: "text.alignleft") }
             Button { composing = .markdown } label: { Label("新建展示…", systemImage: "plus.rectangle") }
             Button { composing = .map } label: { Label("查地图或位置…", systemImage: "map") }
             Button { composing = .weather } label: { Label("查天气…", systemImage: "cloud.sun") }
@@ -222,12 +270,72 @@ struct ContentView: View {
     }
 
     private var listeningButton: some View {
-        Button { voice.toggle() } label: {
-            Label(voice.isOn ? "Stop listening" : "Listen to my voice", systemImage: "ear")
+        Button {
+            if voice.dictating {
+                voice.finishDictation()
+            } else if voice.isOn {
+                voice.stop()
+            } else {
+                showingTranscript = true
+                voice.startDictation()
+            }
+        } label: {
+            Label(listeningLabel, systemImage: "ear")
                 .foregroundStyle(voice.isOn ? Color.accentColor : Color.primary)
         }
-        .accessibilityValue(voice.isOn ? "On" : "Off")
-        .help(voice.isOn ? "Stop listening" : "React to the volume and rhythm of your voice")
+        .disabled(voice.finishing)
+        .accessibilityValue(voice.dictating ? transcriptStatus : (voice.isOn ? "仅响应音量" : "已关闭"))
+        .help(voice.isOn ? listeningLabel : "聆听并在本机转写普通话。再次点击结束，继续录音会追加到草稿。")
+        .keyboardShortcut("m", modifiers: [.command, .shift])
+        .contextMenu {
+            Button("仅响应音量", systemImage: "waveform") { voice.toggle() }
+                .disabled(voice.isOn || voice.finishing)
+        }
+    }
+
+    private var listeningLabel: String {
+        if voice.finishing { return "正在整理文字…" }
+        if voice.dictating { return voice.status == .starting ? "取消转写" : "结束转写" }
+        return voice.isOn ? "停止聆听" : "聆听并转写"
+    }
+
+    private var transcriptPanel: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label(transcriptStatus, systemImage: voice.dictating ? "waveform" : "text.alignleft")
+                    .font(.caption.weight(.medium))
+                Spacer()
+                if voice.dictating {
+                    Button(voice.status == .starting ? "取消" : "完成") { voice.finishDictation() }
+                        .disabled(voice.finishing)
+                } else {
+                    Button("清空") { voice.transcript = "" }.disabled(voice.transcript.isEmpty)
+                    Button("展示") { engine.windows.openContent(.text, value: voice.transcript, title: "语音转写") }
+                        .disabled(voice.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button { showingTranscript = false } label: { Label("收起草稿", systemImage: "xmark") }
+                        .labelStyle(.iconOnly)
+                }
+            }
+            if let error = voice.dictationError { Text(error).font(.caption).foregroundStyle(.secondary) }
+            if voice.dictating {
+                Text(voice.transcript.isEmpty ? "…" : String(voice.transcript.suffix(140)))
+                    .lineLimit(4).truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                TextField("可编辑或复制转写文字", text: Bindable(voice).transcript, axis: .vertical)
+                    .lineLimit(1...5).textFieldStyle(.plain)
+            }
+        }
+        .padding(15)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
+
+    private var transcriptStatus: String {
+        if voice.finishing { return "正在整理文字…" }
+        if voice.dictating {
+            return voice.status == .starting ? "准备普通话识别 · 首次可能下载模型" : "正在转写 · 本机"
+        }
+        return "本机草稿"
     }
 
     private var tuneButton: some View {

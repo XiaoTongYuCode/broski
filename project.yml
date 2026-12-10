@@ -30,7 +30,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Broski
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.entertainment
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Broski listens to your volume and pauses to react while the ear is on. Audio stays on your device."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Broski uses the microphone for voice reactions and optional on-device Mandarin transcription. Audio stays on this device."
         INFOPLIST_KEY_NSCameraUsageDescription: "Broski uses the camera for optional hand gestures and eye contact. Frames are processed on this device."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
